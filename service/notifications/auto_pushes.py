@@ -122,8 +122,11 @@ def newcomers_push(count: int, country: str) -> dict:
 
 
 def us_game_push(other_uuid: str, match_id: str) -> dict:
-    return dict(title='Try the Us game with your match',
-                body='Answer the same questions and see where you agree.',
+    # Reworded 27 Nov 2026 (TEC-2217): members never see the name "Us
+    # game". The game is "How well do we fit?", and the chat's More menu
+    # starts it under "Play the game together". Still a draft.
+    return dict(title='Play How well do we fit? with your match',
+                body='You each answer the same questions and see where you agree. In the chat, tap More.',
                 url=f'/chat/{other_uuid}?src={TAP_SRC[US_GAME]}', tag=f'us-game-{match_id}')
 
 

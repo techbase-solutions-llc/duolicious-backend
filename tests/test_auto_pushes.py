@@ -299,8 +299,9 @@ def test_both_sides_of_a_match_hear_once_and_the_tap_opens_the_chat(match, sent)
     pa, pb = _to(sent, a), _to(sent, b)
     assert len(pa) == 1 and len(pb) == 1
     assert pa[0]['url'] == f"/chat/{b['uuid']}?src=uspush" and pb[0]['url'] == f"/chat/{a['uuid']}?src=uspush"
-    assert (pa[0]['title'], pa[0]['body']) == ('Try the Us game with your match',
-                                               'Answer the same questions and see where you agree.')
+    assert (pa[0]['title'], pa[0]['body']) == (
+        'Play How well do we fit? with your match',
+        'You each answer the same questions and see where you agree. In the chat, tap More.')
     assert _logged(a, ap.US_GAME) == [mid]
 
 
