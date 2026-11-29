@@ -1,11 +1,13 @@
 """System tab, Why members left (TEC-2158).
 
   GET /admin/exit-answers   counts per reason (all time, last 90 days), how
-                            many answers are still waiting on the 7 days,
-                            and the latest 50 answers
+                            many answers are still inside the 7 days and
+                            how many of those hold a note, and the latest
+                            50 answers
 
 Admin only. Nothing in the answer names a member: no id, name, email or
-exact date. See service/admin/queries/exit_answers.py.
+exact date. An answer inside the 7 days shows its reason and never its note
+(TEC-2224). See service/admin/queries/exit_answers.py.
 """
 from __future__ import annotations
 

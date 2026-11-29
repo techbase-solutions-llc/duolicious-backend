@@ -6,7 +6,8 @@ the soft delete's transaction, best-effort: nothing about it can block or
 fail a deletion, or the sign-in that keeps the account. When the 7 days pass
 the row stays with no person; when the member keeps the account the row is
 closed (kept_at set, person cleared). GET /admin/exit-answers shows counts
-and the latest answers with nothing that names a member."""
+and the latest answers with nothing that names a member. An answer inside
+the 7 days shows its reason straight away and never its note (TEC-2224)."""
 from __future__ import annotations
 
 import asyncio
@@ -400,11 +401,13 @@ def test_the_admin_view_counts_and_lists_without_naming_anyone(
 
     gone = make_person(name='GoneForGood', gender='Woman')
     kept = make_person(name='KeptAccount')
-    waiting = make_person(name='StillWaiting')
+    waiting = make_person(name='StillWaiting', gender='Man')
+    silent = make_person(name='WaitingNoNote', gender='Woman')
     notes = {k: f'{k}-{uuid4()}' for k in ('gone', 'kept', 'waiting', 'old')}
     _delete(client, sign_in, gone, json=dict(reason='met_here', note=notes['gone']))
     _delete(client, sign_in, kept, json=dict(reason='break', note=notes['kept']))
     _delete(client, sign_in, waiting, json=dict(reason='other', note=notes['waiting']))
+    _delete(client, sign_in, silent, json=dict(reason='not_expected'))
     assert client.post('/account/cancel-deletion', headers=sign_in(kept)).status_code == 200
     with api_tx() as tx:
         # What the hard delete leaves: the row, with no person.
@@ -419,35 +422,49 @@ def test_the_admin_view_counts_and_lists_without_naming_anyone(
 
     view = _admin_view(client, admin_bearer)
 
-    assert set(view) == {'waiting', 'kept', 'counts', 'answers'}
+    assert set(view) == {'waiting', 'notes_held', 'kept', 'counts', 'answers'}
     assert [r['reason'] for r in view['counts']] == REASONS, 'every reason, in the app order'
     was, now = _counts(before), _counts(view)
     delta = {k: (now[k][0] - was[k][0], now[k][1] - was[k][1]) for k in REASONS}
     assert delta == {
         'met_here': (1, 1), 'break': (0, 0), 'few_people': (1, 0),  # kept: counted apart
-        'other': (0, 0),  # still waiting on the 7 days
-        'met_elsewhere': (0, 0), 'not_expected': (0, 0),
+        # Inside the 7 days: the reason counts straight away (TEC-2224).
+        'other': (1, 1), 'not_expected': (1, 1),
+        'met_elsewhere': (0, 0),
     }
-    assert view['waiting'] - before['waiting'] == 1
+    assert view['waiting'] - before['waiting'] == 2
+    assert view['notes_held'] - before['notes_held'] == 1, 'only the answer with a note'
     assert view['kept'] - before['kept'] == 1
 
     assert len(view['answers']) <= 50
     by_note = {a['note']: a for a in view['answers']}
-    assert notes['waiting'] not in by_note, 'a waiting answer is not shown'
     assert by_note[notes['gone']] == dict(
-        month=month, reason='met_here', note=notes['gone'], gender='Woman',
+        month=month, reason='met_here', note=notes['gone'], note_held=False, gender='Woman',
         member_band='under_1_month', had_premium=False, state='deleted')
     assert notes['kept'] not in by_note, 'a kept answer is only counted'
 
-    fields = {'month', 'reason', 'note', 'gender', 'member_band', 'had_premium', 'state'}
+    # The two answers inside the 7 days are the newest rows: listed with the
+    # reason, and the note held back.
+    assert view['answers'][:2] == [
+        dict(month=month, reason='not_expected', note=None, note_held=False, gender='Woman',
+             member_band='under_1_month', had_premium=False, state='waiting'),
+        dict(month=month, reason='other', note=None, note_held=True, gender='Man',
+             member_band='under_1_month', had_premium=False, state='waiting'),
+    ]
+
+    fields = {'month', 'reason', 'note', 'note_held', 'gender', 'member_band', 'had_premium',
+              'state'}
     assert all(set(a) == fields for a in view['answers'])
-    assert all(a['state'] == 'deleted' for a in view['answers'])
+    assert all(a['state'] in ('deleted', 'waiting') for a in view['answers'])
+    assert all(a['note'] is None for a in view['answers'] if a['state'] == 'waiting')
     assert all(len(a['month']) == 7 for a in view['answers']), 'the month, never the day'
     body = client.get('/admin/exit-answers', headers=admin_bearer).get_data(as_text=True)
-    for person in (gone, kept, waiting):
+    assert notes['waiting'] not in body, 'a note inside the 7 days is never sent'
+    assert notes['kept'] not in body
+    for person in (gone, kept, waiting, silent):
         assert person['uuid'] not in body
         assert _person(person)['email'] not in body
-    for name in ('GoneForGood', 'KeptAccount', 'StillWaiting'):
+    for name in ('GoneForGood', 'KeptAccount', 'StillWaiting', 'WaitingNoNote'):
         assert name not in body
 
 
