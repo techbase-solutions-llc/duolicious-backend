@@ -1731,6 +1731,8 @@ def push_composer_schema():
 # Autouse, since GET /admin/community/waiting reads the table.
 
 WAITING_NOTE_MIGRATION = '0102_waiting_note.sql'
+# Migration 0103 (TEC-2266): what became of the note's push.
+WAITING_NOTE_PUSH_MIGRATION = '0103_waiting_note_push.sql'
 
 
 @pytest.fixture(scope='session', autouse=True)
@@ -1739,6 +1741,7 @@ def waiting_note_schema():
 
     from database import api_tx
 
-    path = Path(__file__).resolve().parent.parent / 'migrations' / WAITING_NOTE_MIGRATION
+    migrations = Path(__file__).resolve().parent.parent / 'migrations'
     with api_tx() as tx:
-        tx.execute(path.read_text(encoding='utf-8'))
+        for name in (WAITING_NOTE_MIGRATION, WAITING_NOTE_PUSH_MIGRATION):
+            tx.execute((migrations / name).read_text(encoding='utf-8'))

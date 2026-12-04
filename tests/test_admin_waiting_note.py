@@ -374,7 +374,8 @@ def test_each_send_writes_an_audit_row_without_the_text(client, admin_bearer, ma
     assert len(rows) == 1
     meta = rows[0]['metadata']
     meta = meta if isinstance(meta, dict) else json.loads(meta)
-    assert meta == {'member': m['uuid'], 'note_length': len(NOTE)}
+    # push is None: the push switch is off here (TEC-2266).
+    assert meta == {'member': m['uuid'], 'note_length': len(NOTE), 'push': None}
     assert 'Shalom' not in json.dumps(meta)
 
 
@@ -437,3 +438,199 @@ def test_send_member_note_raises_on_a_failed_member_send_when_asked(monkeypatch)
                                  paragraphs=['x'], cc_admin=False)
     assert len(calls) == 1
     assert not calls[0].get('raise_on_failure') and calls[0].get('kind') is None
+
+
+# ---------------------------------------------------------------------------
+# The push that follows the email (TEC-2266)
+
+@pytest.fixture
+def pushes(monkeypatch):
+    """send_to_user_counted, replaced: records each call. `pushes.took` is
+    how many devices it reports, `pushes.error` what it raises. The switch
+    is on and it is daytime for every member unless a test says otherwise."""
+    import service.notifications as notifications
+    from service.admin import waiting_note
+
+    class _Pushes(list):
+        took = 1
+        error: Exception | None = None
+
+    calls = _Pushes()
+
+    def fake(person_id, title, body, url='/', tag=None, *, event_kind, kind=None):
+        calls.append(dict(person_id=person_id, title=title, body=body, url=url, tag=tag,
+                          event_kind=event_kind, kind=kind))
+        if calls.error is not None:
+            raise calls.error
+        return calls.took
+
+    monkeypatch.setattr(notifications, 'send_to_user_counted', fake)
+    monkeypatch.setattr(waiting_note, 'quiet', lambda local: False)
+    monkeypatch.setenv('AHAVAH_WAITING_NOTE_PUSH_ENABLED', '1')
+    return calls
+
+
+def _device(person, tz: str | None = 'America/Barbados') -> None:
+    with api_tx() as tx:
+        tx.execute("""INSERT INTO push_subscription (person_id, endpoint, p256dh, auth, tz)
+                      VALUES (%(p)s, %(e)s, 'k', 'a', %(tz)s)""",
+                   dict(p=person['id'], e=f'https://push.test/{uuid4()}', tz=tz))
+
+
+def _push_state(person) -> str | None:
+    return _rows(person)[-1]['push_state']
+
+
+def test_with_the_switch_off_the_note_goes_by_email_only(client, admin_bearer, make_person, sent, pushes,
+                                                         monkeypatch):
+    monkeypatch.delenv('AHAVAH_WAITING_NOTE_PUSH_ENABLED')
+    m = _waiting_member(make_person)
+    _device(m)
+    body = _post(client, admin_bearer, m).get_json()
+    assert body['sent'] is True and body['push'] is None
+    assert pushes == [] and _push_state(m) is None
+
+
+def test_a_member_with_push_on_gets_the_note_as_a_push(client, admin_bearer, make_person, sent, pushes):
+    m = _waiting_member(make_person)
+    _device(m)
+    r = _post(client, admin_bearer, m)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.get_json()['push'] == 'sent'
+    assert len(sent) == 1 and len(pushes) == 1
+    assert pushes[0] == dict(
+        person_id=m['id'], title='A note from Ahavah',
+        body='Shalom Miriam, someone on Ahavah would be glad to hear from you. With every blessing, Tennyson',
+        url='/matches', tag='waiting-note', event_kind='announcement', kind='waiting_note')
+    row = _rows(m)[-1]
+    assert row['push_state'] == 'sent' and row['push_at'] is not None
+    meta = _audit(m)[-1]['metadata']
+    assert (meta if isinstance(meta, dict) else json.loads(meta))['push'] == 'sent'
+
+
+def test_a_member_without_a_device_gets_the_email_only(client, admin_bearer, make_person, sent, pushes):
+    m = _waiting_member(make_person)
+    assert _post(client, admin_bearer, m).get_json()['push'] == 'none'
+    assert len(sent) == 1 and pushes == [] and _push_state(m) == 'none'
+
+
+def test_a_push_no_device_took_is_recorded_as_none(client, admin_bearer, make_person, sent, pushes):
+    """News and suggestions off, the guard's refusal and a dead device all
+    come back as 0 devices."""
+    pushes.took = 0
+    m = _waiting_member(make_person)
+    _device(m)
+    assert _post(client, admin_bearer, m).get_json()['push'] == 'none'
+    assert len(pushes) == 1 and _push_state(m) == 'none'
+
+
+def test_a_push_that_fails_never_fails_the_note(client, admin_bearer, make_person, sent, pushes):
+    pushes.error = RuntimeError('push service down')
+    m = _waiting_member(make_person)
+    _device(m)
+    r = _post(client, admin_bearer, m)
+    assert r.status_code == 200 and r.get_json()['sent'] is True
+    assert len(sent) == 1 and len(_rows(m)) == 1
+
+
+def test_a_note_in_quiet_hours_holds_its_push_for_the_cron(client, admin_bearer, make_person, sent, pushes,
+                                                           monkeypatch):
+    from service.admin import waiting_note
+    seen = []
+    monkeypatch.setattr(waiting_note, 'quiet', lambda local: seen.append(local) or True)
+    m = _waiting_member(make_person)
+    _device(m, tz='Asia/Jerusalem')
+    assert _post(client, admin_bearer, m).get_json()['push'] == 'held'
+    assert pushes == [] and _push_state(m) == 'held'
+    # Quiet hours are read on the member's own clock.
+    assert str(seen[0].tzinfo) == 'Asia/Jerusalem'
+
+    # Still night: the cron leaves it.
+    assert waiting_note.send_held().get('held', 0) >= 1
+    assert pushes == [] and _push_state(m) == 'held'
+
+    # Morning: it goes, once.
+    monkeypatch.setattr(waiting_note, 'quiet', lambda local: False)
+    assert waiting_note.send_held().get('sent', 0) >= 1
+    assert [p['person_id'] for p in pushes].count(m['id']) == 1 and _push_state(m) == 'sent'
+    waiting_note.send_held()
+    assert [p['person_id'] for p in pushes].count(m['id']) == 1
+
+
+def test_a_device_with_no_time_zone_uses_the_default_clock(client, admin_bearer, make_person, sent, pushes,
+                                                           monkeypatch):
+    from service.admin import waiting_note
+    seen = []
+    monkeypatch.setattr(waiting_note, 'quiet', lambda local: seen.append(local) or False)
+    m = _waiting_member(make_person)
+    _device(m, tz=None)
+    assert _post(client, admin_bearer, m).get_json()['push'] == 'sent'
+    assert str(seen[0].tzinfo) == 'America/New_York'
+
+
+def _hold(person, hours_ago: int = 0) -> None:
+    with api_tx() as tx:
+        tx.execute("""INSERT INTO waiting_note (person_id, sent_at, sent_by, note, push_state)
+                      VALUES (%(p)s, NOW() - make_interval(hours => %(h)s), 'owner@ahavah-test.invalid',
+                              'A held note', 'held')""", dict(p=person['id'], h=hours_ago))
+
+
+def test_a_held_push_waits_out_a_rest_period(make_person, pushes, monkeypatch):
+    from service.admin import waiting_note
+    from service.campaigns import schedule
+    m = _member(make_person)
+    _device(m)
+    _hold(m)
+    monkeypatch.setattr(schedule, 'campaign_rest_now', lambda: True)
+    assert waiting_note.send_held().get('held', 0) >= 1
+    assert pushes == [] and _push_state(m) == 'held'
+    monkeypatch.setattr(schedule, 'campaign_rest_now', lambda: False)
+    waiting_note.send_held()
+    assert [p['person_id'] for p in pushes].count(m['id']) == 1 and _push_state(m) == 'sent'
+
+
+def test_a_held_push_is_dropped_after_24_hours(make_person, pushes):
+    from service.admin import waiting_note
+    m = _member(make_person)
+    _device(m)
+    _hold(m, hours_ago=25)
+    waiting_note.send_held()
+    assert m['id'] not in [p['person_id'] for p in pushes] and _push_state(m) == 'none'
+
+
+def test_a_held_push_is_dropped_when_the_member_asks_to_delete(make_person, pushes):
+    from service.admin import waiting_note
+    m = _member(make_person)
+    _device(m)
+    _hold(m)
+    with api_tx() as tx:
+        tx.execute("UPDATE person SET deletion_requested_at = NOW() WHERE id = %(i)s", dict(i=m['id']))
+    waiting_note.send_held()
+    assert m['id'] not in [p['person_id'] for p in pushes] and _push_state(m) == 'none'
+
+
+def test_the_cron_does_nothing_with_the_switch_off(make_person, pushes, monkeypatch):
+    from service.admin import waiting_note
+    from service.cron import waitingnotepush
+    m = _member(make_person)
+    _device(m)
+    _hold(m)
+    monkeypatch.delenv('AHAVAH_WAITING_NOTE_PUSH_ENABLED')
+    assert waitingnotepush.tick() == {}
+    assert pushes == [] and _push_state(m) == 'held'
+    monkeypatch.setenv('AHAVAH_WAITING_NOTE_PUSH_ENABLED', '1')
+    assert waitingnotepush.tick().get('sent', 0) >= 1
+    assert _push_state(m) == 'sent'
+
+
+def test_the_push_body_is_the_note_on_one_line_cut_at_a_word():
+    from service.admin.waiting_note import push_body
+    assert push_body('Shalom Leah,\n\nI hope you are well.') == 'Shalom Leah, I hope you are well.'
+    exact = 'a' * 120
+    assert push_body(exact) == exact
+    long = 'Shalom Leah, ' + 'someone would be glad to hear from you. ' * 6
+    body = push_body(long)
+    assert len(body) <= 120 and body.endswith('…')
+    assert long.startswith(body[:-1]) and not body[:-1].endswith(' ')
+    # One unbroken run has no word to cut at.
+    assert push_body('b' * 300) == 'b' * 119 + '…'

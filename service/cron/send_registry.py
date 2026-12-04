@@ -77,6 +77,11 @@ SENDING_CRONS = {
                   'push_composer_recipient per member per send',
         'switch': 'push_composer',
         'note': 'the pushes composed on the Growth tab; one pass per send row, capped at 500 a send'},
+    'service.cron.waitingnotepush': {
+        'channel': 'push',
+        'dedupe': "waiting_note.push_state, moved from 'held' to 'sent' under a row lock before the push",
+        'switch': 'waiting_note_push',
+        'note': "the held push of a note the owner wrote to one member; at most 1 a member in 7 days"},
     'service.cron.sendguard': {
         'channel': 'email+push', 'dedupe': 'sg:events trimmed only after Postgres has them; 20 alerts a day',
         'switch': None, 'note': 'the send guard alert, to the owner only'},

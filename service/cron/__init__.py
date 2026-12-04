@@ -20,6 +20,7 @@ from service.cron.leadretention import lead_retention_forever
 from service.cron.questionofweek import question_of_week_forever
 from service.cron.returnmail import return_mail_forever
 from service.cron.pushcomposer import push_composer_forever
+from service.cron.waitingnotepush import waiting_note_push_forever
 from service.cron.adminalerts import admin_alerts_forever
 from service.cron.sendguard import sendguard_forever
 from service.cron.supportinbox import support_inbox_forever
@@ -136,6 +137,11 @@ async def main():
         # due send every 10 minutes. Does nothing unless
         # AHAVAH_PUSH_COMPOSER_ENABLED=1.
         push_composer_forever(),
+
+        # The held pushes of the owner's notes (TEC-2266): one written in a
+        # member's quiet hours goes in their morning. Every 10 minutes. Does
+        # nothing unless AHAVAH_WAITING_NOTE_PUSH_ENABLED=1.
+        waiting_note_push_forever(),
 
         # Owner alerts (TEC-1897): the daily stale-post email, and the error
         # tally and online days kept to 30 and 120 days. Hourly. Does

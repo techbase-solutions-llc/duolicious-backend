@@ -227,6 +227,7 @@ services:
       AHAVAH_PUSH_LIKES_WAITING_ENABLED: ${AHAVAH_PUSH_LIKES_WAITING_ENABLED:-0}
       AHAVAH_PUSH_NEWCOMERS_ENABLED: ${AHAVAH_PUSH_NEWCOMERS_ENABLED:-0}
       AHAVAH_PUSH_US_GAME_ENABLED: ${AHAVAH_PUSH_US_GAME_ENABLED:-0}
+      AHAVAH_WAITING_NOTE_PUSH_ENABLED: ${AHAVAH_WAITING_NOTE_PUSH_ENABLED:-0}
       # Keep my account or continue deleting (TEC-2056): signing in asks
       # instead of cancelling a deletion. The organiser's redesigned "A guest
       # cancelled" email. Each off until the owner has seen it.
@@ -556,6 +557,7 @@ services:
       AHAVAH_PUSH_LIKES_WAITING_ENABLED: ${AHAVAH_PUSH_LIKES_WAITING_ENABLED:-0}
       AHAVAH_PUSH_NEWCOMERS_ENABLED: ${AHAVAH_PUSH_NEWCOMERS_ENABLED:-0}
       AHAVAH_PUSH_US_GAME_ENABLED: ${AHAVAH_PUSH_US_GAME_ENABLED:-0}
+      AHAVAH_WAITING_NOTE_PUSH_ENABLED: ${AHAVAH_WAITING_NOTE_PUSH_ENABLED:-0}
       # Keep my account or continue deleting (TEC-2056): signing in asks
       # instead of cancelling a deletion. The organiser's redesigned "A guest
       # cancelled" email. Each off until the owner has seen it.

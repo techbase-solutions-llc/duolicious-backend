@@ -204,6 +204,11 @@ SWITCHES = {
     'push_likes_waiting': 'AHAVAH_PUSH_LIKES_WAITING_ENABLED',
     'push_newcomers': 'AHAVAH_PUSH_NEWCOMERS_ENABLED',
     'push_us_game': 'AHAVAH_PUSH_US_GAME_ENABLED',
+    # The push that follows the owner's own note to one member (TEC-2266,
+    # service/admin/waiting_note.py): sent with the email, or held by the
+    # waitingnotepush cron through the member's quiet hours. Off: the note
+    # goes by email only, as before. Set on both api and cron.
+    'waiting_note_push': 'AHAVAH_WAITING_NOTE_PUSH_ENABLED',
     # Keep my account or continue deleting (TEC-2056, design "Ahavah
     # Deletion and Organiser Emails", section 1). On: a member who signs in
     # while their account is set to be deleted keeps the deletion date, and

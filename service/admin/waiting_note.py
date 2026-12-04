@@ -20,11 +20,22 @@ The order of a send:
    try again.
 4. After a send the audit row is written (`waiting_note`, the member's uuid
    and the note's length, never the text).
+5. The note then goes as a push too (TEC-2266), while the waiting_note_push
+   switch is on: title "A note from Ahavah", the note's opening as the
+   body, and a tap opens Matches as the email's button does. It follows
+   the member's news and suggestions setting and the send guard. In the
+   member's quiet hours (21:00 to 08:00 on their own clock) or a rest
+   period it is held, and the waitingnotepush cron sends it once both have
+   passed, within 24 hours of the note. The row's push_state says what
+   became of it (migration 0103). A push never undoes the email: whatever
+   happens to it, the note has been sent.
 """
 from __future__ import annotations
 
 import html
 import re
+import traceback
+from datetime import datetime, timezone
 from typing import Optional
 
 import duotypes as t
@@ -36,8 +47,10 @@ from service.admin.jsonrow import iso
 from service.admin.queries import community
 from service.admin.queries.members import counted_member_sql
 from service.campaigns import schedule, suppressed_predicate_sql, unsubscribed_predicate_sql
+from service.campaigns.switches import enabled
 from service.config import WEB_BASE_URL
 from service.growth.queries import _excluded
+from service.questions.pushes import quiet, zone
 
 NOTE_MAX = 600
 PREHEADER_MAX = 90
@@ -49,6 +62,17 @@ BUTTON_LABEL = 'Open Ahavah'
 BUTTON_URL = f'{WEB_BASE_URL}/matches'
 SEND_KIND = 'waiting_note'
 AUDIT_ACTION = 'waiting_note'
+
+# The push (TEC-2266). The switch is off unless
+# AHAVAH_WAITING_NOTE_PUSH_ENABLED=1; while it is off a note's push_state
+# stays NULL and nothing is ever pushed for it.
+PUSH_SWITCH = 'waiting_note_push'
+PUSH_KIND = 'waiting_note'
+PUSH_TAG = 'waiting-note'
+PUSH_URL = '/matches'
+PUSH_BODY_MAX = 120
+# A held push older than this is dropped: the email went long ago.
+PUSH_HOLD_HOURS = 24
 
 # The advisory lock's first key; the second is the person id.
 _LOCK_KEY = "hashtext('waiting_note')"
@@ -200,7 +224,133 @@ def send_note(s: t.SessionInfo, person_uuid: str, note: str) -> dict:
         # The mailer's own suppression list caught the address.
         _release(claim['id'])
         raise Refused('unsubscribed')
+    push = _push_after_send(claim['id'])
     with api_tx() as tx:
         record_audit(tx, s, AUDIT_ACTION, target_uuid=got['uuid'],
-                     metadata=dict(member=got['uuid'], note_length=len(note)))
-    return dict(sent=True, note_sent_at=iso(claim['sent_at']), can_note_at=iso(claim['can_note_at']))
+                     metadata=dict(member=got['uuid'], note_length=len(note), push=push))
+    return dict(sent=True, push=push, note_sent_at=iso(claim['sent_at']),
+                can_note_at=iso(claim['can_note_at']))
+
+
+# ---------------------------------------------------------------------------
+# The push (TEC-2266)
+# ---------------------------------------------------------------------------
+
+def push_body(note: str) -> str:
+    """The note's opening on one line, 120 characters at most. A longer note
+    is cut at a word and ends in an ellipsis."""
+    line = ' '.join(note.split())
+    if len(line) <= PUSH_BODY_MAX:
+        return line
+    cut = line[:PUSH_BODY_MAX - 1]
+    if ' ' in cut[PUSH_BODY_MAX // 2:]:
+        cut = cut[:cut.rindex(' ')]
+    return cut.rstrip(' ,;:.-') + '\u2026'
+
+
+def push_on() -> bool:
+    return enabled(PUSH_SWITCH)
+
+
+def _resting() -> bool:
+    return schedule.campaign_rest_now() or schedule.campaign_beyond_known_now()
+
+
+# The note, whether the member can still be reached, whether a device is
+# subscribed and the newest device's time zone (as the push composer reads
+# it, service/notifications/composer.py _tz).
+_Q_PUSH_ROW = f"""
+    SELECT wn.id, wn.person_id, wn.note, wn.push_state,
+           wn.sent_at < NOW() - INTERVAL '{PUSH_HOLD_HOURS} hours' AS stale,
+           ({counted_member_sql('p')} AND p.deletion_requested_at IS NULL) AS reachable,
+           EXISTS (SELECT 1 FROM push_subscription ps WHERE ps.person_id = p.id) AS has_device,
+           (SELECT ps.tz FROM push_subscription ps
+             WHERE ps.person_id = p.id AND ps.tz IS NOT NULL
+             ORDER BY ps.updated_at DESC LIMIT 1) AS tz
+      FROM waiting_note wn
+      JOIN person p ON p.id = wn.person_id
+     WHERE wn.id = %(id)s
+       FOR UPDATE OF wn
+"""
+
+_Q_SET_PUSH = "UPDATE waiting_note SET push_state = %(st)s, push_at = NOW() WHERE id = %(id)s"
+
+_Q_HELD = "SELECT id FROM waiting_note WHERE push_state = 'held' ORDER BY sent_at, id"
+
+
+def _decide_push(note_id: int, now: datetime, *, only_held: bool) -> Optional[dict]:
+    """Under a lock on the note's row, decide what becomes of its push and
+    write that down. Returns dict(state, person_id, note); state 'sent'
+    means the row is claimed and the caller must now push. None when there
+    is nothing to do (no row, or `only_held` and it is no longer held)."""
+    with api_tx('read committed') as tx:
+        row = tx.execute(_Q_PUSH_ROW, dict(id=note_id, ex=_excluded())).fetchone()
+        if row is None:
+            return None
+        if only_held and row['push_state'] != 'held':
+            return None
+        if not only_held and row['push_state'] is not None:
+            return None
+        if row['stale'] or not row['reachable'] or not row['has_device']:
+            state = 'none'
+        elif _resting() or quiet(now.astimezone(zone(row['tz']))):
+            state = 'held'
+        else:
+            state = 'sent'
+        if state != row['push_state']:
+            tx.execute(_Q_SET_PUSH, dict(st=state, id=note_id))
+    return dict(state=state, person_id=row['person_id'], note=row['note'])
+
+
+def _push(note_id: int, now: Optional[datetime] = None, *, only_held: bool = False) -> Optional[str]:
+    """Decide, then push when the row was claimed for it. Returns the state
+    the row ends in, or None when there was nothing to do."""
+    from service.notifications import send_to_user_counted
+    plan = _decide_push(note_id, now or datetime.now(timezone.utc), only_held=only_held)
+    if plan is None:
+        return None
+    if plan['state'] != 'sent':
+        return plan['state']
+    took = send_to_user_counted(
+        plan['person_id'], SUBJECT, push_body(plan['note']), PUSH_URL, PUSH_TAG,
+        event_kind='announcement', kind=PUSH_KIND)
+    if took:
+        return 'sent'
+    # No device took it: the setting is off, the guard refused it or every
+    # device failed.
+    with api_tx() as tx:
+        tx.execute(_Q_SET_PUSH, dict(st='none', id=note_id))
+    return 'none'
+
+
+def _push_after_send(note_id: int) -> Optional[str]:
+    """The push that follows a note's email. Never raises: the email has
+    gone, and a push that fails must not turn the send into an error."""
+    if not push_on():
+        return None
+    try:
+        return _push(note_id)
+    except Exception:
+        print(traceback.format_exc())
+        return None
+
+
+def send_held(now: Optional[datetime] = None) -> dict:
+    """One pass over the held pushes, for the waitingnotepush cron: each is
+    sent if the member's quiet hours and any rest period have passed, kept
+    if not, and dropped once the note is 24 hours old. Returns the counts,
+    {} when nothing was held or the switch is off."""
+    if not push_on():
+        return {}
+    with api_tx() as tx:
+        ids = [r['id'] for r in tx.execute(_Q_HELD).fetchall()]
+    out: dict = {}
+    for note_id in ids:
+        try:
+            state = _push(note_id, now, only_held=True)
+        except Exception:
+            print(traceback.format_exc())
+            state = 'error'
+        if state is not None:
+            out[state] = out.get(state, 0) + 1
+    return out
