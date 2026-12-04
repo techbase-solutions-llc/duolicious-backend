@@ -69,7 +69,10 @@ AUDIT_ACTION = 'waiting_note'
 PUSH_SWITCH = 'waiting_note_push'
 PUSH_KIND = 'waiting_note'
 PUSH_TAG = 'waiting-note'
-PUSH_URL = '/matches'
+# The tap's source (TEC-2277): the web app posts it to POST /push-taps on
+# landing, and the waiting list reads it back as note_push_opened.
+PUSH_SRC = community.NOTE_PUSH_SRC
+PUSH_URL = f'/matches?src={PUSH_SRC}'
 PUSH_BODY_MAX = 120
 # A held push older than this is dropped: the email went long ago.
 PUSH_HOLD_HOURS = 24

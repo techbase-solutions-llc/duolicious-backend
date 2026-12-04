@@ -709,7 +709,11 @@ def questions_schema(growth_schema):
     from database import api_tx
 
     migrations = Path(__file__).resolve().parent.parent / 'migrations'
-    for name in ('0067_quick_questions.sql', '0077_push_tap_matchmaker_sources.sql'):
+    # 0077 narrows push_tap's check to its own 6 sources. The later migrations
+    # widen it again, so they follow here as they do in a deploy; without
+    # them every tap test after the first question test fails its check.
+    for name in ('0067_quick_questions.sql', '0077_push_tap_matchmaker_sources.sql',
+                 '0101_push_composer.sql', '0104_push_tap_waiting_note_source.sql'):
         with api_tx() as tx:
             tx.execute((migrations / name).read_text(encoding='utf-8'))
 
@@ -1733,6 +1737,8 @@ def push_composer_schema():
 WAITING_NOTE_MIGRATION = '0102_waiting_note.sql'
 # Migration 0103 (TEC-2266): what became of the note's push.
 WAITING_NOTE_PUSH_MIGRATION = '0103_waiting_note_push.sql'
+# Migration 0104 (TEC-2277): push_tap accepts the note push's source.
+WAITING_NOTE_TAP_MIGRATION = '0104_push_tap_waiting_note_source.sql'
 
 
 @pytest.fixture(scope='session', autouse=True)
@@ -1743,5 +1749,5 @@ def waiting_note_schema():
 
     migrations = Path(__file__).resolve().parent.parent / 'migrations'
     with api_tx() as tx:
-        for name in (WAITING_NOTE_MIGRATION, WAITING_NOTE_PUSH_MIGRATION):
+        for name in (WAITING_NOTE_MIGRATION, WAITING_NOTE_PUSH_MIGRATION, WAITING_NOTE_TAP_MIGRATION):
             tx.execute((migrations / name).read_text(encoding='utf-8'))

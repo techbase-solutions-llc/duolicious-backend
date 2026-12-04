@@ -501,7 +501,7 @@ def test_a_member_with_push_on_gets_the_note_as_a_push(client, admin_bearer, mak
     assert pushes[0] == dict(
         person_id=m['id'], title='A note from Ahavah',
         body='Shalom Miriam, someone on Ahavah would be glad to hear from you. With every blessing, Tennyson',
-        url='/matches', tag='waiting-note', event_kind='announcement', kind='waiting_note')
+        url='/matches?src=wnpush', tag='waiting-note', event_kind='announcement', kind='waiting_note')
     row = _rows(m)[-1]
     assert row['push_state'] == 'sent' and row['push_at'] is not None
     meta = _audit(m)[-1]['metadata']
@@ -634,3 +634,50 @@ def test_the_push_body_is_the_note_on_one_line_cut_at_a_word():
     assert long.startswith(body[:-1]) and not body[:-1].endswith(' ')
     # One unbroken run has no word to cut at.
     assert push_body('b' * 300) == 'b' * 119 + '…'
+
+
+# ---------------------------------------------------------------------------
+# Taps on the note's push (TEC-2277)
+
+def _tap(client, sign_in, person):
+    return client.post('/push-taps', json=dict(src='wnpush'), headers=sign_in(person))
+
+
+def test_the_list_says_when_the_push_of_the_latest_note_was_opened(client, admin_bearer, make_person, sign_in,
+                                                                    sent, pushes):
+    m = _waiting_member(make_person)
+    _device(m)
+    assert _row(client, admin_bearer, m)['note_push_opened'] is False
+    assert _post(client, admin_bearer, m).get_json()['push'] == 'sent'
+    assert _row(client, admin_bearer, m)['note_push_opened'] is False
+
+    assert _tap(client, sign_in, m).status_code == 204
+    assert _row(client, admin_bearer, m)['note_push_opened'] is True
+    # A reload inside 10 minutes counts once, as every other source does.
+    assert _tap(client, sign_in, m).status_code == 204
+    with api_tx() as tx:
+        n = tx.execute("SELECT count(*)::int AS n FROM push_tap WHERE person_id = %(p)s AND src = 'wnpush'",
+                       dict(p=m['id'])).fetchone()['n']
+    assert n == 1
+
+
+def test_a_tap_before_the_latest_note_does_not_count_for_it(client, admin_bearer, make_person):
+    m = _waiting_member(make_person)
+    _note_at(m, "-10 days")
+    with api_tx() as tx:
+        tx.execute("""INSERT INTO push_tap (person_id, src, tapped_at)
+                      VALUES (%(p)s, 'wnpush', NOW() - interval '9 days')""", dict(p=m['id']))
+    assert _row(client, admin_bearer, m)['note_push_opened'] is True
+    _note_at(m, "-1 days")
+    assert _row(client, admin_bearer, m)['note_push_opened'] is False
+
+
+def test_another_members_tap_or_another_source_opens_nothing(client, admin_bearer, make_person, sign_in):
+    m = _waiting_member(make_person)
+    other = _waiting_member(make_person, name='Other Member')
+    _note_at(m, "-1 hours")
+    _note_at(other, "-1 hours")
+    assert _tap(client, sign_in, other).status_code == 204
+    assert client.post('/push-taps', json=dict(src='lwpush'), headers=sign_in(m)).status_code == 204
+    assert _row(client, admin_bearer, m)['note_push_opened'] is False
+    assert _row(client, admin_bearer, other)['note_push_opened'] is True

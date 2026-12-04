@@ -123,6 +123,13 @@ _CAN_NOTE_AT = f"""(SELECT CASE WHEN max(wn.sent_at) > NOW() - INTERVAL '{NOTE_W
                         THEN max(wn.sent_at) + INTERVAL '{NOTE_WINDOW_DAYS} days' END
                      FROM waiting_note wn WHERE wn.person_id = p.id)"""
 
+# The source on the note push's link (TEC-2277). The member opened the push
+# of their latest note when a tap with this source follows that note.
+NOTE_PUSH_SRC = 'wnpush'
+_NOTE_PUSH_OPENED = f"""EXISTS (SELECT 1 FROM push_tap pt
+                    WHERE pt.person_id = p.id AND pt.src = '{NOTE_PUSH_SRC}'
+                      AND pt.tapped_at >= {_NOTE_SENT_AT})"""
+
 Q_WAITING_MEMBERS = f"""
     {_WITH}
     SELECT p.uuid::text AS uuid, p.name,
@@ -133,7 +140,8 @@ Q_WAITING_MEMBERS = f"""
            p.last_online_time                             AS last_online_at,
            EXISTS (SELECT 1 FROM push_subscription ps WHERE ps.person_id = p.id) AS push_on,
            {_NOTE_SENT_AT}                                AS note_sent_at,
-           {_CAN_NOTE_AT}                                 AS can_note_at
+           {_CAN_NOTE_AT}                                 AS can_note_at,
+           {_NOTE_PUSH_OPENED}                            AS note_push_opened
       FROM waits w
       JOIN person p ON p.id = w.person_id
      GROUP BY p.id

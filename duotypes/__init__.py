@@ -1110,9 +1110,10 @@ class PostPushTap(BaseModel):
     question pushes' qpush, mpush and lpush, and the matchmaker's alert,
     introduction and both-said-yes pushes (plan 2026-10-22, fix 11). The
     push composer's apush, which carries the send's id in `send`, and the
-    automatic pushes' lwpush, nnpush and uspush (TEC-2182)."""
+    automatic pushes' lwpush, nnpush and uspush (TEC-2182). The owner's note
+    push lands on wnpush (TEC-2277)."""
     src: Literal['qpush', 'mpush', 'lpush', 'mmalert', 'mmintro', 'mmtold',
-                 'apush', 'lwpush', 'nnpush', 'uspush']
+                 'apush', 'lwpush', 'nnpush', 'uspush', 'wnpush']
     send: Optional[str] = None
 
 
