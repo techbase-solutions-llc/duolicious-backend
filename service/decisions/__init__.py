@@ -526,6 +526,19 @@ def notify_new_match(me_id: int, peer_id: int, match_id: str) -> None:
         print(traceback.format_exc())
 
 
+# A staff account sees members in Discover but can never like one (TEC-2040):
+# Q_RECORD_LIKE drops the like and used to answer as if it had worked, so the
+# owner liked a member from his admin account and nothing happened (5 Dec
+# 2026). Said out loud now, to the staff member only. A member liking staff
+# is unchanged: members never see staff, so they must not learn of one.
+_Q_STAFF_LIKE_BLOCKED = """
+  SELECT 1 FROM person
+   WHERE uuid = uuid_or_null(%(prospect_uuid)s)
+     AND id <> %(me_id)s
+     AND is_staff_hidden(id, %(me_id)s)
+"""
+
+
 def post_decisions(req: t.PostDecision, s: t.SessionInfo):
     """
     Record a like or pass on the given prospect.
@@ -562,6 +575,11 @@ def post_decisions(req: t.PostDecision, s: t.SessionInfo):
     assert s.person_uuid is not None
     with api_tx('READ COMMITTED') as tx:
         lock_like_members(tx, s.person_id, req.profile_uuid)
+        if tx.execute(
+            _Q_STAFF_LIKE_BLOCKED,
+            dict(me_id=s.person_id, prospect_uuid=req.profile_uuid),
+        ).fetchone():
+            return {"error": "staff_like_blocked"}, 403
         entitlements = list_entitlements_tx(tx, s.person_id)
         blocked = _check_like_quota(
             tx, s.person_id, s.person_uuid, entitlements,

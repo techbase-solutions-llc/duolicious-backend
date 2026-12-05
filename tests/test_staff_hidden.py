@@ -188,7 +188,11 @@ def test_no_like_or_super_like_crosses_the_staff_line(client, world):
     for who, whom in (('asher', 'dora'), ('abel', 'miriam')):
         r = client.post('/decisions', json={'profile_uuid': world[whom]['uuid'], 'decision': 'like'},
                         headers=world['h'][who])
-        assert r.status_code == 200 and r.get_json() == {'match': None}
+        if who == 'abel':
+            # Staff are told (5 Dec 2026); a member never learns staff exist.
+            assert r.status_code == 403 and r.get_json() == {'error': 'staff_like_blocked'}
+        else:
+            assert r.status_code == 200 and r.get_json() == {'match': None}
         with api_tx() as tx:
             credit(tx, world[who]['uuid'], 5, reason='purchase', metadata={})
         r = client.post('/tokens/super-like', json={'person_id': world[whom]['uuid']},
