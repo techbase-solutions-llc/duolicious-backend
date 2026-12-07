@@ -57,7 +57,7 @@ def _inert(name: str, html: str) -> str:
 
 def _emails() -> list[dict]:
     from emails import (friend_joined, likes_waiting_weekly, member_welcome, one_photo_nudge,
-                        profile_views_weekly, referral_intro, reminders,
+                        profile_views_weekly, push_nudge, referral_intro, reminders,
                         send_community_weekly, send_spotlight_resend, unfinished_signup)
     from emails.spotlight_card_ready import FROM_ADDR as E4_FROM, SUBJECT as E4_SUBJECT, card_ready_html
     from service.config import WEB_BASE_URL
@@ -74,6 +74,7 @@ def _emails() -> list[dict]:
         ('message_reminder', 'Message reminder (61)', reminders.preview_message, reminders.FROM_ADDR),
         ('profile_views', 'Profile views, weekly (65)', profile_views_weekly.preview, profile_views_weekly.FROM_ADDR),
         ('one_photo', 'Add a second photo (38)', one_photo_nudge.preview, one_photo_nudge.FROM_ADDR),
+        ('push_nudge', 'Turn on notifications, on a schedule (TEC-2322)', push_nudge.preview, push_nudge.FROM_ADDR),
         ('e2_personal', 'Weekly email with the personal line and invite link (60, 76)',
          send_community_weekly.preview_personal, send_community_weekly.FROM_ADDR),
         ('referral_member', 'Referral email for members (68)', referral_intro.preview_member, referral_intro.FROM_ADDR),

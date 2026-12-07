@@ -32,6 +32,11 @@ SWITCHES = {
     'profile_views': 'AHAVAH_PROFILE_VIEW_EMAIL_ENABLED',
     # Members with exactly one approved photo (38).
     'one_photo': 'AHAVAH_ONE_PHOTO_NUDGE_ENABLED',
+    # Reminders for a silent match go to members online in the last day
+    # too (TEC-2322). Off: the match reminder skips them, as before.
+    'match_reminder_active': 'AHAVAH_MATCH_REMINDER_ACTIVE_ENABLED',
+    # The turn-on-notifications email on a schedule (TEC-2322).
+    'push_nudge_email': 'AHAVAH_PUSH_NUDGE_EMAIL_ENABLED',
     # E2's personal line and the member's own invite link (60, 76).
     'e2_personal': 'AHAVAH_E2_PERSONAL_ENABLED',
     # The members' referral body; the referral cron waits for it (68).

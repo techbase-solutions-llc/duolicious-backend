@@ -9,7 +9,7 @@ from database import api_tx
 from scripts import send_proofs as sp
 
 EXPECTED_EMAILS = {
-    'likes_waiting', 'match_reminder', 'message_reminder', 'profile_views', 'one_photo',
+    'likes_waiting', 'match_reminder', 'message_reminder', 'profile_views', 'one_photo', 'push_nudge',
     'e2_personal', 'referral_member', 'friend_joined', 'e1_spotlight', 'e4_card_ready',
     'e2_gatherings', 'e2_gatherings_online', 'welcome_gatherings', 'unfinished_signup',
 }

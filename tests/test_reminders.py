@@ -139,6 +139,24 @@ def test_a_silent_match_reminds_both_sides_by_email(make_person, on, pushed):
     assert len(_outbox(a['id'], 'match_reminder')) == 1, 'a second tick reminded again'
 
 
+def test_a_member_online_today_is_skipped_unless_the_active_switch_is_on(make_person, on, pushed, monkeypatch):
+    """TEC-2322: an active member who ignores a match is reminded too, but
+    only while AHAVAH_MATCH_REMINDER_ACTIVE_ENABLED is on."""
+    a = _person(make_person, 'ActiveA', offline_days=0)
+    b = _person(make_person, 'ActiveB', 'Man', offline_days=0)
+    mid = _match(a, b, 4)
+    monkeypatch.delenv('AHAVAH_MATCH_REMINDER_ACTIVE_ENABLED', raising=False)
+    _run()
+    assert _outbox(a['id'], 'match_reminder') == [] and _outbox(b['id'], 'match_reminder') == []
+    monkeypatch.setenv('AHAVAH_MATCH_REMINDER_ACTIVE_ENABLED', '1')
+    _run()
+    for p in (a, b):
+        rows = _outbox(p['id'], 'match_reminder')
+        assert [r['campaign_id'] for r in rows] == [f'match_reminder-{mid}-d3']
+    _run()
+    assert len(_outbox(a['id'], 'match_reminder')) == 1, 'a second tick reminded again'
+
+
 def test_the_second_stage_follows_at_10_days(make_person, on, pushed):
     a, b = _person(make_person, 'LaterA'), _person(make_person, 'LaterB', 'Man')
     mid = _match(a, b, 11)

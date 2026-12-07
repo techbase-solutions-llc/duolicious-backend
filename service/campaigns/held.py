@@ -38,14 +38,14 @@ NUDGE_GAP_DAYS = 3
 # too (TEC-1845): they have no outbox row, so the gap reads their send log.
 # The cost, accepted by the owner: one_photo (Tuesday) and profile_views
 # (Wednesday) are skipped in a week the member had a question push.
-_GAP_CAMPAIGNS = ('likes_waiting', 'one_photo', 'profile_views',
+_GAP_CAMPAIGNS = ('likes_waiting', 'one_photo', 'profile_views', 'push_nudge',
                   'match_reminder', 'message_reminder', 'question', 'match_question')
 _GAP_PUSH_CAMPAIGNS = ('question', 'match_question')
 
 SEND_HOUR_UTC = 12
 
 # ISO weekday of each weekly job. Monday is E2's.
-WEEKDAY = {'one_photo': 2, 'profile_views': 3, 'likes_waiting': 4}
+WEEKDAY = {'one_photo': 2, 'profile_views': 3, 'likes_waiting': 4, 'push_nudge': 7}
 
 # Reminders run any day but Friday and Saturday.
 REMINDER_DAYS = (7, 1, 2, 3, 4)

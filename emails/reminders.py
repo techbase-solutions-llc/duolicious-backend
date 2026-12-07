@@ -5,7 +5,9 @@ creation, and the message notification once per unread state and only for
 the last 10 days. These remind at two stages, 3 days and then 10 days:
 
   match_reminder    a match where neither side has written: each side is
-                    reminded, so long as they were not online in the last day.
+                    reminded, so long as they were not online in the last day,
+                    or whatever their last visit while AHAVAH_MATCH_REMINDER_ACTIVE_ENABLED
+                    is on (TEC-2322).
   message_reminder  a member with unread messages they have not been online
                     since: one reminder covering every unread conversation,
                     keyed on the newest, so a new message starts a new cycle.
@@ -41,6 +43,9 @@ from service.growth.queries import _excluded
 from service.unsubscribe import make_url as unsub_url
 
 MATCH = 'match_reminder'
+# While on, a silent match reminds members online in the last day too
+# (TEC-2322). Off, they are skipped: they could see the match in the app.
+MATCH_ACTIVE = 'match_reminder_active'
 MESSAGE = 'message_reminder'
 UNSUB_SCOPE = 'notifications'
 FROM_ADDR = None   # the mailer's default, as the match and message emails use
@@ -96,7 +101,7 @@ _Q_MATCHES = f"""
       JOIN person p ON p.id = s.pid
       JOIN person o ON o.id = s.other AND o.activated
      WHERE {_common()}
-       AND (p.last_online_time IS NULL OR p.last_online_time < NOW() - interval '1 day')
+       AND (%(active)s OR p.last_online_time IS NULL OR p.last_online_time < NOW() - interval '1 day')
      ORDER BY p.id
 """
 
@@ -245,7 +250,8 @@ def queue_match_reminders(tx, now: datetime) -> int:
     if not enabled(MATCH) or not held.in_reminder_window(now):
         return 0
     n = 0
-    for r in tx.execute(_Q_MATCHES, dict(ex=_excluded(testers=False), sup=suppressed_sql_pattern())).fetchall():
+    params = dict(ex=_excluded(testers=False), sup=suppressed_sql_pattern(), active=enabled(MATCH_ACTIVE))
+    for r in tx.execute(_Q_MATCHES, params).fetchall():
         stage = _stage(int(r['days']))
         if stage is None:
             continue

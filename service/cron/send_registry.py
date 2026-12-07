@@ -69,7 +69,8 @@ SENDING_CRONS = {
                 'match_question_push', 'questions_launch_push', 'questions_launch_email',
                 'events_reminder_email', 'events_digest_email', 'events_join_invite_email',
                 'push_gathering_reminder', 'push_new_guests', 'push_match_played',
-                'unfinished_signup_reminder', 'push_likes_waiting', 'push_newcomers', 'push_us_game'),
+                'unfinished_signup_reminder', 'push_likes_waiting', 'push_newcomers', 'push_us_game',
+                'match_reminder_active', 'push_nudge_email'),
         'note': 'every job behind its own switch'},
     'service.cron.pushcomposer': {
         'channel': 'push',

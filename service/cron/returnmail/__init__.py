@@ -26,8 +26,8 @@ import traceback
 from datetime import datetime, timezone
 
 from database import api_tx
-from emails import (likes_waiting_weekly, one_photo_nudge, profile_views_weekly, questions_launch, reminders,
-                    unfinished_signup)
+from emails import (likes_waiting_weekly, one_photo_nudge, profile_views_weekly, push_nudge, questions_launch,
+                    reminders, unfinished_signup)
 from service.questions import pushes as question_pushes
 from service.campaigns import held
 from service.campaigns.runner import audit_send
@@ -54,6 +54,8 @@ JOBS = [
     ('message_reminder', reminders.queue_message_reminders),
     ('profile_views', profile_views_weekly.queue_due),
     ('one_photo', one_photo_nudge.queue_due),
+    # The turn-on-notifications email (TEC-2322), Sundays.
+    ('push_nudge', push_nudge.queue_due),
     # Quick questions (TEC-1845). The silent-match push runs before the
     # weekly one: when both are due it wins and spends the week's push.
     ('match_question_push', question_pushes.queue_match_question_pushes),
