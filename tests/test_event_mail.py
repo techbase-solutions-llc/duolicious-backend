@@ -245,4 +245,5 @@ def test_every_email_uses_title_images_and_no_typed_headline():
         confirm=318, reminder=251, change=242, cancelled=346, digest=270, manage=315,
         join_invite=285,  # 3.9, the invitation to join (TEC-1845)
         live=242,  # round 2, 10.1, "Your / gathering / is live." (release 3)
-        refused=281)  # 8.7, the refusal: the generic "A note from Ahavah." pair
+        refused=281,  # 8.7, the refusal: the generic "A note from Ahavah." pair
+        guest_cancelled=242)  # 2.1, "A guest / cancelled.", 484 x 138 at 2x

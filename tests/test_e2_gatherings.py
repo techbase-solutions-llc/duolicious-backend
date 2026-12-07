@@ -165,8 +165,11 @@ def test_a_bad_gathering_drops_its_card_not_the_send(make_person, published, on,
     assert 'dropping gathering' in capsys.readouterr().out
 
 
-def test_the_week_lists_are_read_once_per_run(on, monkeypatch):
+def test_the_week_lists_are_read_once_per_run(make_person, on, monkeypatch):
     from service.events import public
+    # One mailable member, so the run has a recipient on a clean database
+    # too: the test read whoever other tests had left behind (TEC-2322).
+    _row(make_person, 'E2GOnce', 'US')
     calls = []
     monkeypatch.setattr(public, 'gatherings_for_members',
                         lambda tx, **kw: calls.append(kw) or {None: []})

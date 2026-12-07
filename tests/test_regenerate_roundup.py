@@ -11,6 +11,7 @@ import pytest
 
 from database import api_tx
 from scripts.regenerate_roundup import regenerate_roundup
+from service.campaigns import LINKLESS_PLATFORMS
 from service.config import WEB_BASE_URL
 from service.spotlight.queue import create_candidate
 from service.spotlight.revisions import current_revision, edit_caption
@@ -67,8 +68,13 @@ def test_the_count_and_caption_are_rebuilt_for_the_week_described(stale_roundup)
         assert row['payload']['countries'] == true['countries']
         assert row['payload']['tiles'] == []
         # The post's one /s/ link survives, stamped with each row's platform.
-        assert row['caption'].startswith(sentence + f" {WEB_BASE_URL.rstrip('/')}/s/")
-        assert row['caption'].endswith(f"?p={row['platform']}")
+        # Instagram rows carry the caption alone (LINKLESS_PLATFORMS, owner's
+        # rule of 13 Oct 2026: a link in an Instagram caption cannot be tapped).
+        if row['platform'] in LINKLESS_PLATFORMS:
+            assert row['caption'] == sentence
+        else:
+            assert row['caption'].startswith(sentence + f" {WEB_BASE_URL.rstrip('/')}/s/")
+            assert row['caption'].endswith(f"?p={row['platform']}")
         # Approval stays with the owner: a card in review stays in review.
         assert row['status'] == 'review'
         assert row['current_revision_id'] != before[0]['current_revision_id']
