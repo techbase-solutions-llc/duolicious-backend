@@ -454,6 +454,24 @@ def _send_guard_on_fakeredis():
 
 
 @pytest.fixture(autouse=True)
+def _limiter_in_fresh_memory(monkeypatch):
+    """Every test gets its own empty rate-limit store (TEC-2322).
+
+    Flask-Limiter otherwise counts in the shared Redis, against one test
+    client address, so counts carry across tests and across runs: /search
+    allows 15 uncached searches in 2 minutes per address, and the 16th deck
+    or search test in the suite got 429. The limiter stays on, so a test of
+    a limit still sees it within the test."""
+    from limits.storage import MemoryStorage
+    from limits.strategies import FixedWindowRateLimiter
+
+    from service.api import decorators
+    storage = MemoryStorage()
+    monkeypatch.setattr(decorators.limiter, '_storage', storage)
+    monkeypatch.setattr(decorators.limiter, '_limiter', FixedWindowRateLimiter(storage))
+
+
+@pytest.fixture(autouse=True)
 def _calendar_without_rest_days(monkeypatch, request):
     """Every test runs as though no rest day is anywhere near.
 

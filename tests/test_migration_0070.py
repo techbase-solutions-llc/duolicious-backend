@@ -25,6 +25,21 @@ def _applied_twice():
     _apply()
 
 
+@pytest.fixture(scope='module', autouse=True)
+def _later_definitions_restored():
+    """0070 redefines is_blocked_pair and is_deck_suppressed as they were
+    before 0095 (testers) and 0099 (staff), and the suite shares one
+    database. Put the later definitions back afterwards, in deploy order, so
+    no later module runs against the 0070 ones (TEC-2322: a member saw a
+    staff tester's profile in tests/test_staff_hidden.py, whose own barrier
+    re-applies 0099 only)."""
+    yield
+    migrations = _MIGRATION.parent
+    for name in ('0095_tester_isolation.sql', '0099_staff_hidden.sql'):
+        with api_tx() as tx:
+            tx.execute((migrations / name).read_text(encoding='utf-8'))
+
+
 def _unmatched(tx, a: dict, b: dict, by: dict) -> None:
     tx.execute(
         """INSERT INTO unmatched_pair (user_a_id, user_b_id, unmatched_by)
