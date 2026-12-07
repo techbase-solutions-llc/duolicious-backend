@@ -10,12 +10,14 @@ from service.events import jobs
 
 pytestmark = pytest.mark.usefixtures('events_schema', 'events_live', 'no_limits')
 
-# Saturday 7 November 2026, 6pm in Dallas.
-DALLAS = dict(starts_at='2026-11-08T00:00:00+00:00', ends_at='2026-11-08T03:00:00+00:00', tz='America/Chicago')
+# Saturday 7 November 2037, 6pm in Dallas. 2037 has the calendar of 2026, and
+# the reminder reads the gathering at the real time, so these dates must stay
+# in the future.
+DALLAS = dict(starts_at='2037-11-08T00:00:00+00:00', ends_at='2037-11-08T03:00:00+00:00', tz='America/Chicago')
 
 
 def _at(day, hour):
-    return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+    return datetime(2037, 11, day, hour, tzinfo=timezone.utc)
 
 
 def _reminders(tx, now):
@@ -54,8 +56,8 @@ def test_not_before_8_or_from_9pm_and_not_two_days_before(published, confirmed_g
 def test_a_rest_period_holds_the_reminder_until_it_ends(published, confirmed_guest, monkeypatch):
     # Tokyo: the rest period for 5 November runs to midnight Barbados, 1pm
     # on Friday 6 November in Tokyo, the day before a Saturday 7pm gathering.
-    monkeypatch.setattr(rd, 'REST_DAYS', (date(2026, 11, 5),))
-    slug = published(starts_at='2026-11-07T10:00:00+00:00', ends_at='2026-11-07T13:00:00+00:00',
+    monkeypatch.setattr(rd, 'REST_DAYS', (date(2037, 11, 5),))
+    slug = published(starts_at='2037-11-07T10:00:00+00:00', ends_at='2037-11-07T13:00:00+00:00',
                      tz='Asia/Tokyo', city='Tokyo', country='Japan')
     confirmed_guest(slug)
     with api_tx() as tx:
@@ -65,7 +67,7 @@ def test_a_rest_period_holds_the_reminder_until_it_ends(published, confirmed_gue
 
 
 def test_no_reminder_when_the_whole_day_before_is_a_rest_day(published, confirmed_guest, monkeypatch):
-    monkeypatch.setattr(rd, 'REST_DAYS', (date(2026, 11, 6),))
+    monkeypatch.setattr(rd, 'REST_DAYS', (date(2037, 11, 6),))
     slug = published(**DALLAS)
     confirmed_guest(slug)
     with api_tx() as tx:
