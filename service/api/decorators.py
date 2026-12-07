@@ -422,20 +422,21 @@ def make_auth_decorator(flask_decorator):
             **kwargs
     ):
         def go1(func):
+            # The route's limits sit inside require_auth, so a limit keyed
+            # on `limiter_account` counts the signed-in account. Outside, it
+            # ran before the session was read and counted the address
+            # (TEC-2322).
             return flask_decorator(
                 rule,
                 strict_slashes=False,
                 **kwargs,
             )(
-                _wrap_limiters(
-                    require_auth(
-                        expected_onboarding_status,
-                        expected_sign_in_status,
-                        auth=auth,
-                    )(
-                        return_empty_string(func)
-                    ),
-                    limiter,
+                require_auth(
+                    expected_onboarding_status,
+                    expected_sign_in_status,
+                    auth=auth,
+                )(
+                    _wrap_limiters(return_empty_string(func), limiter)
                 )
             )
         return go1
