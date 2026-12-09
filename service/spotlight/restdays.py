@@ -73,11 +73,25 @@ REST_DAYS: tuple[date, ...] = (
     date(2026, 12, 23),  # Sabbath (Wednesday)
     date(2026, 12, 30),  # Sabbath (Wednesday)
     date(2027, 1, 6),    # Sabbath (Wednesday)
+    # ELEVENTH AND TWELFTH MONTHS. Read from the same calendar grid on 8 Dec
+    # 2026 (TEC-2352). The overview showed 8 Dec as the ninth month's day 29
+    # Sabbath and the new moon day starting at sunrise on 9 Dec. The grid
+    # marks both months as projected. Eleventh month day 1 is Friday 8 Jan
+    # (29 days, to 5 Feb); twelfth month day 1 is Saturday 6 Feb (30 days, to
+    # 7 Mar). Re-read them if a new moon moves.
+    date(2027, 1, 15),   # Sabbath (Friday)
+    date(2027, 1, 22),   # Sabbath (Friday)
+    date(2027, 1, 29),   # Sabbath (Friday)
+    date(2027, 2, 5),    # Sabbath (Friday)
+    date(2027, 2, 13),   # Sabbath (Saturday)
+    date(2027, 2, 20),   # Sabbath (Saturday)
+    date(2027, 2, 27),   # Sabbath (Saturday)
+    date(2027, 3, 6),    # Sabbath (Saturday)
 )
 
 # The last date the owner's calendar has been read for. Anything later is
 # unknown, and a slot there is refused rather than assumed to be free.
-KNOWN_THROUGH = date(2027, 1, 7)
+KNOWN_THROUGH = date(2027, 3, 7)
 
 # How long before a rest day's date its observance starts, in Barbados time.
 _EVE = time(17, 0)
