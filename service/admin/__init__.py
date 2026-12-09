@@ -119,8 +119,9 @@ def record_system_audit(
     target_uuid: Optional[str] = None,
 ) -> str:
     """`record_audit` for an action with no admin session behind it.
-    `actor` is 'cron', 'cli' or 'email-link' (a ban or photo deletion made
-    from the report email's links, which carry a token and no session).
+    `actor` is 'cron', 'cli', 'email-link' (a ban or photo deletion made
+    from the report email's links, which carry a token and no session) or
+    'tester-link' (the tester role granted by a tester link, TEC-2355).
     Same caller contract: inside the api_tx that holds what is being
     audited, where there is one."""
     row = tx.execute(

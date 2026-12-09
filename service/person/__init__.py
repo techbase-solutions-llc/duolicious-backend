@@ -1115,6 +1115,14 @@ def post_finish_onboarding(req: t.PostFinishOnboarding, s: t.SessionInfo):
         tx.execute(Q_FINISH_ONBOARDING, params=api_params)
         row = tx.fetchone()
 
+        # A tester link's code (TEC-2355): the account becomes a tester here,
+        # before anything below or after the commit announces a new member,
+        # so each step that leaves testers out sees the role. An unknown,
+        # revoked or failing code is ignored: it never fails the sign-up.
+        from service import tester_link
+        tester_granted = tester_link.grant_at_sign_up(
+            tx, row['person_id'], req.tester_code) == 'granted'
+
         # Sign-up attribution (spec 3.4): credit the campaign-link click (if
         # any) that led to this sign-up, now that the person row exists.
         # Inside this same transaction so a rollback (e.g. the referral or
@@ -1235,6 +1243,12 @@ def post_finish_onboarding(req: t.PostFinishOnboarding, s: t.SessionInfo):
 
         clubs = tx.execute(Q_GET_SESSION_CLUBS, club_params).fetchone()
 
+        from service.testers import is_tester
+        new_tester = is_tester(tx, row['person_id'])
+
+    if tester_granted:
+        tester_link.forget_tester_emails()
+
     # Early-member 6-month Premium grant (every new member since
     # 2026-08-09). Idempotent: replays return False without touching
     # the expiry. Opens its own tx, so called AFTER the api_tx above
@@ -1255,23 +1269,26 @@ def post_finish_onboarding(req: t.PostFinishOnboarding, s: t.SessionInfo):
     # CompleteRegistration so Meta dedupes the pair. Fire-and-forget on a
     # daemon thread; must never fail or slow graduation. Called after the
     # api_tx commits so it can't fire for a rolled-back registration.
-    metapixel.send_complete_registration(
-        email=s.email,
-        person_uuid=str(row['person_uuid']),
-        client_ip=request.remote_addr,
-        client_user_agent=request.headers.get('User-Agent'),
-    )
+    # A tester's sign-up is not a conversion (TEC-2355).
+    if not new_tester:
+        metapixel.send_complete_registration(
+            email=s.email,
+            person_uuid=str(row['person_uuid']),
+            client_ip=request.remote_addr,
+            client_user_agent=request.headers.get('User-Agent'),
+        )
 
     # Admin signup notification: email the team on each new member, replacing
     # the old waitlist-join notice now that the waitlist is gone. The helper
     # suppression-checks the signer (skips test addresses) and fires on a daemon
     # thread, so it never blocks or fails graduation. Post-commit: can't fire for
-    # a rolled-back registration.
-    try:
-        from emails.waitlist_admin import send_new_signup_notice_async
-        send_new_signup_notice_async(email=s.email)
-    except Exception:
-        pass
+    # a rolled-back registration. A tester is not a new member (TEC-2355).
+    if not new_tester:
+        try:
+            from emails.waitlist_admin import send_new_signup_notice_async
+            send_new_signup_notice_async(email=s.email)
+        except Exception:
+            pass
 
     chat_params = dict(
         person_id=row['person_id'],

@@ -545,6 +545,26 @@ class PostFinishOnboarding(BaseModel):
     # what it does not accept instead of failing onboarding over it.
     first_touch: Optional[Any] = None
     heard_about: Optional[Any] = None
+    # A tester link's code (TEC-2355), kept by the web from ahavah.app/t/<code>.
+    # A value that is not a string of 1 to 64 characters reads as none: a
+    # code can never fail a sign-up.
+    tester_code: Optional[str] = None
+
+    @field_validator('tester_code', mode='before')
+    @classmethod
+    def _tester_code_or_none(cls, v):
+        return v if isinstance(v, str) and 0 < len(v) <= 64 else None
+
+
+class PostTesterLinkClaim(BaseModel):
+    """POST /tester-link/claim body (TEC-2355)."""
+    code: str = Field(min_length=1, max_length=64)
+
+
+class PostAdminTesterLink(BaseModel):
+    """POST /admin/tester-links body (TEC-2355). The route trims `label` and
+    answers 400 unless it is 1 to 80 characters."""
+    label: Optional[Any] = None
 
 
 class MarriageChecklistAnswer(BaseModel):

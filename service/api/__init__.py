@@ -1341,3 +1341,7 @@ import service.api.discover_filters_routes  # noqa: E402,F401
 
 # "Your Ahavah", the light sign-in (TEC-1845, in-app plan release 4).
 import service.api.your_ahavah_routes  # noqa: E402,F401
+
+# Tester sign-up links (TEC-2355): the member's claim and Admin > Users.
+import service.api.tester_link_routes  # noqa: E402,F401
+import service.api.admin.tester_links_routes  # noqa: E402,F401
