@@ -1216,7 +1216,17 @@ def post_finish_onboarding(req: t.PostFinishOnboarding, s: t.SessionInfo):
         # Both calls are idempotent; harmless when the user has no
         # referral relationships in either direction.
         new_uuid = str(row['person_uuid'])
-        inviter_uuid = credit_pending_for_invitee(tx, s.email)
+        # A tester is not a referral (TEC-2355): the inviter earns nothing
+        # and does not count them as a friend who joined. The referral row
+        # is removed, as a self-referral is never made, so no state reads
+        # it as joined or owed.
+        from service.testers import is_tester
+        if is_tester(tx, row['person_id']):
+            from service.referrals import void_for_invitee
+            void_for_invitee(tx, s.email)
+            inviter_uuid = None
+        else:
+            inviter_uuid = credit_pending_for_invitee(tx, s.email)
         # The inviter hears that their friend joined (finding 75). Held
         # behind AHAVAH_FRIEND_JOINED_ENABLED, and behind a savepoint, so it
         # can never undo this sign-up.
@@ -1243,7 +1253,6 @@ def post_finish_onboarding(req: t.PostFinishOnboarding, s: t.SessionInfo):
 
         clubs = tx.execute(Q_GET_SESSION_CLUBS, club_params).fetchone()
 
-        from service.testers import is_tester
         new_tester = is_tester(tx, row['person_id'])
 
     if tester_granted:

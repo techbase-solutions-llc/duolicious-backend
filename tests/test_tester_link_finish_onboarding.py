@@ -162,3 +162,64 @@ def test_the_grant_is_audited_once(finish_onboarding, make_link, announced):
             """SELECT a.metadata FROM admin_audit_log a JOIN person p ON p.uuid = a.target_uuid
                 WHERE p.id = %(p)s AND a.action = 'patch_roles'""", dict(p=pid)).fetchall()
     assert [r['metadata']['reason'] for r in rows] == ['Tester link: Sign-up testers']
+
+
+def _referral(inviter_email: str, invitee_email: str) -> None:
+    with api_tx() as tx:
+        tx.execute("INSERT INTO referral (inviter_email, invitee_email) VALUES (%(a)s, %(b)s)",
+                   dict(a=inviter_email, b=invitee_email))
+
+
+def _referral_status(invitee_email: str):
+    with api_tx('read committed') as tx:
+        row = tx.execute('SELECT status FROM referral WHERE invitee_email = %(e)s',
+                         dict(e=invitee_email)).fetchone()
+    return row['status'] if row else None
+
+
+def _tokens(uuid: str) -> int:
+    from service.tokens import get_balance
+    with api_tx('read committed') as tx:
+        return get_balance(tx, uuid)
+
+
+@pytest.fixture
+def inviter(make_person):
+    from uuid import uuid4
+    p = make_person(name='RefInviter')
+    email = f'refinviter-{uuid4().hex[:10]}@example.com'
+    with api_tx() as tx:
+        tx.execute('UPDATE person SET email = %(e)s, normalized_email = %(e)s WHERE id = %(i)s',
+                   dict(e=email, i=p['id']))
+    yield dict(p, email=email)
+    with api_tx() as tx:
+        tx.execute('DELETE FROM referral WHERE inviter_email = %(e)s', dict(e=email))
+
+
+def test_a_tester_is_not_a_referral(finish_onboarding, make_link, announced, inviter):
+    """A member who invited a tester earns nothing and the tester is not
+    counted among their friends who joined: the referral is void, as a
+    self-referral is (no row)."""
+    from uuid import uuid4
+    from service.referrals import get_my_stats
+    email = f'refinvitee-{uuid4().hex[:10]}@example.com'
+    _referral(inviter['email'], email)
+    before = _tokens(inviter['uuid'])
+    link = make_link()
+    r, pid = finish_onboarding({'tester_code': link['code']}, email=email)
+    assert r.status_code == 200 and _roles(pid) == ['tester']
+    assert _referral_status(email) is None
+    assert _tokens(inviter['uuid']) == before
+    with api_tx('read committed') as tx:
+        assert get_my_stats(tx, inviter['uuid'])['joined_count'] == 0
+
+
+def test_a_member_is_still_a_referral(finish_onboarding, announced, inviter):
+    from uuid import uuid4
+    email = f'refmember-{uuid4().hex[:10]}@example.com'
+    _referral(inviter['email'], email)
+    before = _tokens(inviter['uuid'])
+    r, pid = finish_onboarding({}, email=email)
+    assert r.status_code == 200 and _roles(pid) == []
+    assert _referral_status(email) == 'credited'
+    assert _tokens(inviter['uuid']) == before + 5

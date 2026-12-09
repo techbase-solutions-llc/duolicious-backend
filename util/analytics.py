@@ -54,7 +54,9 @@ def _drop_private_locals(node: Any) -> None:
 def _scrub_pii(event: dict, hint: dict) -> dict | None:
     """Sentry `before_send` hook: strip email + phone from event payloads,
     and the local variables of frames that hold message text."""
-    SCRUB_KEYS = ('email', 'phone', 'phone_number', 'msisdn')
+    # tester_code and code: a tester link's code is a bearer secret, sent
+    # in a request body and held in frame locals (TEC-2355).
+    SCRUB_KEYS = ('email', 'phone', 'phone_number', 'msisdn', 'tester_code', 'code')
     _drop_private_locals(event)
     def scrub(node: Any) -> Any:
         if isinstance(node, dict):

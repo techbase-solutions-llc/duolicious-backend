@@ -128,11 +128,26 @@ def forget_tester_emails() -> None:
     testers.forget_tester_emails()
 
 
+CLAIM_TRIES = 3
+
+
 def claim(person_id: int, code: Any) -> Result:
-    """POST /tester-link/claim: the grant in a transaction of its own."""
+    """POST /tester-link/claim: the grant in a transaction of its own.
+
+    The grant locks the person row FOR UPDATE under REPEATABLE READ, so a
+    write to that row committed after the snapshot (a presence bump from
+    the member's other requests, say) fails to serialize. The transaction
+    is tried again, up to CLAIM_TRIES in all; the last failure is raised
+    and the route answers 409."""
     from database import api_tx
-    with api_tx() as tx:
-        result = grant_by_link(tx, person_id, code)
+    for attempt in range(1, CLAIM_TRIES + 1):
+        try:
+            with api_tx() as tx:
+                result = grant_by_link(tx, person_id, code)
+            break
+        except psycopg.errors.SerializationFailure:
+            if attempt == CLAIM_TRIES:
+                raise
     if result == 'granted':
         forget_tester_emails()
     return result

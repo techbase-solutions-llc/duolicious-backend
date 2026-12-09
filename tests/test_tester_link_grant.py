@@ -196,3 +196,40 @@ def test_the_grant_reaches_campaign_exclusions(make_person, make_link, cancels, 
     tester_emails()  # warm the cache before the grant
     assert tester_link.claim(p['id'], link['code']) == 'granted'
     assert email in tester_emails()
+
+
+def test_claim_retries_a_serialisation_failure(make_person, make_link, cancels, clean_audit, monkeypatch):
+    """A presence bump on the person row between the claim's snapshot and
+    its FOR UPDATE fails to serialize; the claim tries again."""
+    import psycopg
+    real = tester_link.grant_by_link
+    tries: list[int] = []
+
+    def flaky(tx, person_id, code):
+        tries.append(1)
+        if len(tries) < 3:
+            raise psycopg.errors.SerializationFailure('concurrent update')
+        return real(tx, person_id, code)
+
+    monkeypatch.setattr(tester_link, 'grant_by_link', flaky)
+    p = make_person(name='GrantRetry')
+    clean_audit(p['uuid'])
+    link = make_link()
+    assert tester_link.claim(p['id'], link['code']) == 'granted'
+    assert len(tries) == 3
+    assert _roles(p['id']) == ['tester']
+
+
+def test_claim_gives_up_after_three_tries(make_person, monkeypatch):
+    import psycopg
+    tries: list[int] = []
+
+    def always(tx, person_id, code):
+        tries.append(1)
+        raise psycopg.errors.SerializationFailure('concurrent update')
+
+    monkeypatch.setattr(tester_link, 'grant_by_link', always)
+    p = make_person(name='GrantGiveUp')
+    with pytest.raises(psycopg.errors.SerializationFailure):
+        tester_link.claim(p['id'], 'no-such-link-aaaaaaaaaaaa')
+    assert len(tries) == 3

@@ -38,3 +38,22 @@ def test_an_ordinary_frame_keeps_its_locals():
 
 def test_email_is_still_redacted():
     assert _scrub_pii({'user': {'email': 'a@b.c'}}, {}) == {'user': {'email': '[REDACTED]'}}
+
+
+def test_a_tester_link_code_never_reaches_sentry():
+    """TEC-2355: the code is a bearer secret. It arrives in the request body
+    of /finish-onboarding (tester_code) and /tester-link/claim (code), and
+    sits in frame locals as `code` and inside the parsed request models."""
+    import duotypes as t
+    secret = 'Zx9TesterLinkSecretCode1'
+    event = {
+        'request': {'data': {'tester_code': secret, 'spotlight_ref': 'r'}},
+        'exception': {'values': [{'stacktrace': {'frames': [
+            {'module': 'service.api.tester_link_routes', 'function': 'post_tester_link_claim',
+             'vars': {'req': repr(t.PostTesterLinkClaim(code=secret))}},
+            {'module': 'service.person', 'function': 'post_finish_onboarding',
+             'vars': {'req': repr(t.PostFinishOnboarding(tester_code=secret))}},
+            {'module': 'service.somewhere', 'function': 'f', 'vars': {'code': secret}},
+        ]}}]},
+    }
+    assert secret not in repr(_scrub_pii(event, {}))

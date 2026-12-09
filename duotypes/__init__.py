@@ -548,7 +548,8 @@ class PostFinishOnboarding(BaseModel):
     # A tester link's code (TEC-2355), kept by the web from ahavah.app/t/<code>.
     # A value that is not a string of 1 to 64 characters reads as none: a
     # code can never fail a sign-up.
-    tester_code: Optional[str] = None
+    # repr=False keeps it out of a repr, such as Sentry's copy of frame locals.
+    tester_code: Optional[str] = Field(default=None, repr=False)
 
     @field_validator('tester_code', mode='before')
     @classmethod
@@ -557,8 +558,9 @@ class PostFinishOnboarding(BaseModel):
 
 
 class PostTesterLinkClaim(BaseModel):
-    """POST /tester-link/claim body (TEC-2355)."""
-    code: str = Field(min_length=1, max_length=64)
+    """POST /tester-link/claim body (TEC-2355). repr=False keeps the code out
+    of a repr, such as Sentry's copy of frame locals."""
+    code: str = Field(min_length=1, max_length=64, repr=False)
 
 
 class PostAdminTesterLink(BaseModel):

@@ -378,6 +378,20 @@ def credit_pending_for_invitee(tx, invitee_email: str) -> Optional[str]:
     return inviter_uuid
 
 
+_Q_VOID_FOR_INVITEE = """
+    DELETE FROM referral WHERE invitee_email = %(invitee_email)s
+"""
+
+
+def void_for_invitee(tx, invitee_email: str) -> int:
+    """A tester who finishes sign-up is not a referral (TEC-2355): their
+    referral row is removed in the sign-up's transaction, before any credit,
+    as a self-referral is never made. The inviter earns nothing and does not
+    count them as joined. Returns the rows removed."""
+    return tx.execute(_Q_VOID_FOR_INVITEE,
+                      dict(invitee_email=_normalize_email(invitee_email))).rowcount
+
+
 _Q_PENDING_FOR_INVITER = """
     SELECT id FROM referral
      WHERE inviter_email = %(inviter_email)s
