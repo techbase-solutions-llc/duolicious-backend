@@ -67,7 +67,9 @@ def test_the_owners_october_calendar():
     # tenth month was read on 26 Nov (TEC-1447): Sabbaths on Wednesdays to
     # 6 Jan, known through 7 Jan 2027. A rest Sunday moves the drop to
     # Monday; a Sunday before a Tuesday or Wednesday Sabbath is free.
-    # Update this test when the eleventh is read.
+    # The eleventh and twelfth were read on 8 Dec (TEC-2352): Sabbaths on
+    # Fridays, then Saturdays, known through 7 Mar 2027, so every Sunday
+    # to 28 Feb is free. Update this test when the next month is read.
     assert drop_day(date(2026, 10, 18)) == date(2026, 10, 19)
     assert drop_day(date(2026, 10, 25)) == date(2026, 10, 26)
     assert drop_day(date(2026, 11, 1)) == date(2026, 11, 2)
@@ -76,7 +78,10 @@ def test_the_owners_october_calendar():
     assert drop_day(date(2026, 12, 6)) == date(2026, 12, 6)
     assert drop_day(date(2026, 12, 13)) == date(2026, 12, 13)
     assert drop_day(date(2027, 1, 3)) == date(2027, 1, 3)
-    assert drop_day(date(2027, 1, 10)) is None
+    for sunday in (date(2027, 1, 10), date(2027, 1, 31), date(2027, 2, 14), date(2027, 2, 28)):
+        assert drop_day(sunday) == sunday
+    assert drop_day(date(2027, 3, 7)) is None
+    assert drop_day(date(2027, 3, 14)) is None
 
 
 def _at(day: date) -> datetime:

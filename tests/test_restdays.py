@@ -124,7 +124,7 @@ def test_the_real_calendar_carries_the_owners_rest_days():
     for d in (date(2026, 9, 19), date(2026, 9, 21), date(2026, 9, 26),
               date(2026, 10, 3), date(2026, 10, 10)):
         assert d in rd.REST_DAYS
-    assert rd.KNOWN_THROUGH == date(2027, 1, 7)
+    assert rd.KNOWN_THROUGH == date(2027, 3, 7)
 
 
 # Read from the owner's calendar grid on 26 Oct 2026 and confirmed by him:
@@ -175,6 +175,26 @@ def test_each_sabbath_of_the_tenth_month_is_blocked(day):
     assert rd.is_rest_period(_bb(day + timedelta(days=1), 0, 0)) is False
 
 
+# Read from the same grid on 8 Dec 2026 (TEC-2352), both months projected:
+# the eleventh starts Friday 8 Jan (29 days), the twelfth Saturday 6 Feb
+# (30 days, to 7 Mar 2027).
+ELEVENTH_AND_TWELFTH = (
+    date(2027, 1, 15), date(2027, 1, 22), date(2027, 1, 29), date(2027, 2, 5),
+    date(2027, 2, 13), date(2027, 2, 20), date(2027, 2, 27), date(2027, 3, 6),
+)
+
+
+@pytest.mark.real_calendar
+@pytest.mark.parametrize('day', ELEVENTH_AND_TWELFTH, ids=str)
+def test_each_sabbath_of_the_eleventh_and_twelfth_months_is_blocked(day):
+    eve = day - timedelta(days=1)
+    assert day in rd.REST_DAYS
+    assert rd.is_rest_period(_bb(eve, 16, 59)) is False
+    assert rd.is_rest_period(_bb(eve, 17, 0)) is True
+    assert rd.is_rest_period(_bb(day, 23, 59)) is True
+    assert rd.is_rest_period(_bb(day + timedelta(days=1), 0, 0)) is False
+
+
 @pytest.mark.real_calendar
 def test_the_new_moon_day_of_the_tenth_month_is_open():
     # Day 1 is not a Sabbath in this calendar; the eighth and ninth months
@@ -183,13 +203,13 @@ def test_the_new_moon_day_of_the_tenth_month_is_open():
 
 
 @pytest.mark.real_calendar
-def test_the_eighth_to_tenth_months_hold_no_other_rest_day():
+def test_the_eighth_to_twelfth_months_hold_no_other_rest_day():
     later = [d for d in rd.REST_DAYS if d > date(2026, 10, 10)]
-    assert sorted(later) == sorted(EIGHTH_AND_NINTH + TENTH)
+    assert sorted(later) == sorted(EIGHTH_AND_NINTH + TENTH + ELEVENTH_AND_TWELFTH)
 
 
 @pytest.mark.real_calendar
-def test_the_calendar_is_known_through_7_january_and_unknown_after():
-    assert rd.is_beyond_known(_bb(date(2027, 1, 7), 23, 59)) is False
-    assert rd.is_beyond_known(_bb(date(2027, 1, 8), 0, 0)) is True
-    assert rd.slot_problem(_bb(date(2027, 1, 8), 8), EARLY) == 'unknown'
+def test_the_calendar_is_known_through_7_march_and_unknown_after():
+    assert rd.is_beyond_known(_bb(date(2027, 3, 7), 23, 59)) is False
+    assert rd.is_beyond_known(_bb(date(2027, 3, 8), 0, 0)) is True
+    assert rd.slot_problem(_bb(date(2027, 3, 8), 8), EARLY) == 'unknown'
