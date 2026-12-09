@@ -5,7 +5,10 @@ import duotypes as t
 from flask import request
 
 from service.api.decorators import aget
-from service.admin import MAX_DAYS, MAX_PAGE, int_arg, require_admin
+from service.admin import MAX_DAYS, MAX_PAGE, dashboard, int_arg, require_admin
+# TEC-2352: every Economy response says whether any payment is live
+# (live_payments), so the tab can hide Subscriptions on whichever sub-tab it
+# opens; the holders response carries the one member count.
 from service.admin.queries import (
     Q_LEDGER, Q_LEDGER_COUNT, Q_LEDGER_KPIS,
     Q_ENTITLEMENT_HOLDERS, Q_ENTITLEMENT_KPIS,
@@ -38,7 +41,9 @@ def get_economy_ledger(s: t.SessionInfo):
         rows = [dict(r) for r in tx.execute(Q_LEDGER, params).fetchall()]
         total_row = tx.execute(Q_LEDGER_COUNT, params).fetchone()
         kpis = tx.execute(Q_LEDGER_KPIS, params).fetchone() or {}
+        live = dashboard.live_payments(tx)
     return {
+        'live_payments': live,
         'rows': rows,
         'total': int(total_row['total']) if total_row else 0,
         'page': page,
@@ -57,7 +62,9 @@ def get_economy_entitlements(s: t.SessionInfo):
     with api_tx('read committed') as tx:
         holders = [dict(r) for r in tx.execute(Q_ENTITLEMENT_HOLDERS, params).fetchall()]
         kpis = tx.execute(Q_ENTITLEMENT_KPIS, params).fetchone() or {}
-    return {'holders': holders, 'kpis': dict(kpis)}
+        live = dashboard.live_payments(tx)
+        members = dashboard.member_total(tx)
+    return {'holders': holders, 'kpis': dict(kpis), 'live_payments': live, 'member_total': members}
 
 
 @aget('/admin/economy/subscriptions')
@@ -66,4 +73,5 @@ def get_economy_subscriptions(s: t.SessionInfo):
     with api_tx('read committed') as tx:
         kpis = tx.execute(Q_SUBSCRIPTIONS_KPIS).fetchone() or {}
         rows = [dict(r) for r in tx.execute(Q_SUBSCRIPTIONS_ROWS).fetchall()]
-    return {'kpis': dict(kpis), 'rows': rows}
+        live = dashboard.live_payments(tx)
+    return {'kpis': dict(kpis), 'rows': rows, 'live_payments': live}

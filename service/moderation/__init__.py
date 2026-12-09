@@ -109,7 +109,12 @@ Q_COUNT_UNRESOLVED = """
 SELECT count(*)::int AS n FROM person_report WHERE outcome IS NULL
 """
 
-OUTCOMES = ('dismissed', 'warned', 'deactivated')
+# Dismissed and Action taken are what the admin offers (TEC-2352, admin
+# clean-up of 8 Dec 2026): Warned and Deactivated recorded a word and did
+# nothing, so the dialog stopped offering them. They stay accepted so an older
+# admin build keeps working and a resolved report keeps its outcome.
+# action_taken needs migration 0105.
+OUTCOMES = ('dismissed', 'action_taken', 'warned', 'deactivated')
 NOTE_MAX = 1000
 
 _KEY_RE = re.compile(r'^(\d{1,10})-(\d{1,10})-(\d{20})$')

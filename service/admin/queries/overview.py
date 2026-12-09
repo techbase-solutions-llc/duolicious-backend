@@ -81,8 +81,9 @@ Q_OVERVIEW_KPIS = f"""
         (SELECT COUNT(*) FROM referral WHERE created_at > NOW() - INTERVAL '7 days') AS referral_signups_7d
 """
 
-# Members as the Growth tab's Sources panel counts them: activated, not
-# staff, not a test address (members.counted_member_sql; bind %(ex)s with
+# The one member count (TEC-2352): activated, not staff or a tester, not
+# deactivated by an admin, not a test address and not leaving
+# (members.counted_member_sql; bind %(ex)s with
 # service.growth.queries._excluded()). person_total above keeps its meaning,
 # every non-staff person, which the admin labels as including deactivated
 # and test accounts (TEC-1845 admin audit). A separate query because the

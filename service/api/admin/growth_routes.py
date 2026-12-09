@@ -28,8 +28,11 @@ from service.spotlight import prompts as spotlight_prompts
 @aget('/admin/growth/stats')
 def get_admin_growth_stats(s: t.SessionInfo):
     require_admin(s)
+    from service.admin import dashboard
     with api_tx('read committed') as tx:
-        return growth_stats(tx)
+        # The one member count and the never-featured count (TEC-2352).
+        return dict(growth_stats(tx), member_total=dashboard.member_total(tx),
+                    motw_never_featured=dashboard.motw_never_featured(tx))
 
 @aget('/admin/growth/sources')
 def get_admin_growth_sources(s: t.SessionInfo):
@@ -59,7 +62,13 @@ def get_admin_growth_push(s: t.SessionInfo):
         # One row per automatic push (TEC-2182): on or off, sent and tapped
         # in the last 7 days. Counts only.
         auto = auto_pushes.growth_rows(tx)
-    return dict(row, since=since, auto_pushes=auto)
+        # TEC-2352: the one member count, the send guard's halts and every
+        # member email and automatic push with its switch and 30-day sends.
+        from service.admin import dashboard
+        extra = dict(member_total=dashboard.member_total(tx),
+                     send_guard=dashboard.send_guard_state(tx),
+                     senders=dashboard.senders(tx))
+    return dict(row, since=since, auto_pushes=auto, **extra)
 
 
 @aget('/admin/growth/tiers')

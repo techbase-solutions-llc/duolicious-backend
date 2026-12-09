@@ -43,8 +43,12 @@ def get_admin_user_connections(s: t.SessionInfo, who: str):
 def get_admin_moderation_text(s: t.SessionInfo):
     from service.matchmaker import moderation
     require_admin(s)
+    from service.admin import dashboard
     with api_tx('read committed') as tx:
-        return dict(held=moderation.held_notes(tx)), 200, _NO_STORE
+        # The sidebar reads this for its Moderation badges, so the photos
+        # waiting for a person ride along (TEC-2352).
+        return dict(held=moderation.held_notes(tx),
+                    photos_waiting=dashboard.photos_waiting(tx)), 200, _NO_STORE
 
 
 def _review(s: t.SessionInfo, verb: str, kind: str, id_: int):
@@ -63,6 +67,15 @@ def _review(s: t.SessionInfo, verb: str, kind: str, id_: int):
 
 @apost('/admin/moderation/text/<kind>/<int:id_>/approve')
 def post_admin_moderation_text_approve(s: t.SessionInfo, kind: str, id_: int):
+    """Approving sends the note to members, so it waits while the
+    matchmaker or its introductions are off: the rule the admin's Approve
+    button already followed (canApprove, GET /matchmaker/status), now held
+    here too (TEC-2352). Refused before anything is read, changed or
+    audited. Reject works either way."""
+    from service.matchmaker import surface_on
+    require_admin(s)
+    if not surface_on('matchmaker_introductions'):
+        return dict(error='introductions_off'), 409
     return _review(s, 'approve', kind, id_)
 
 

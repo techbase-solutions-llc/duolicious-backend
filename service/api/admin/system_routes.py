@@ -41,7 +41,12 @@ def get_system_health(s: t.SessionInfo):
                 max_reaps=VERIFICATION_MAX_REAPS,
             ),
         ).fetchone() or {}
+        # Whether the send guard has halted email or push, since when and
+        # why (TEC-2352); the clear route is below.
+        from service.admin import dashboard
+        send_guard = dashboard.send_guard_state(tx)
     return {
+        'send_guard': send_guard,
         'health': dict(health),
         'otp': dict(otp),
         # Oldest day first, today last; each day an ISO date (YYYY-MM-DD).

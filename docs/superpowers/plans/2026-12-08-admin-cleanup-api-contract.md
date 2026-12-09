@@ -1,5 +1,7 @@
 Linear: TEC-2352
 
+Changed 8 Dec, during the build: item 3's `switch` has one name outside `switches.py`, `community_weekly`; `referral_intro_cron` was dropped (the referral row names `referral_member`). Nothing else changed.
+
 # Admin clean-up: what the API sends (contract)
 
 The API side of `ahavah-admin/docs/superpowers/plans/2026-12-08-admin-cleanup.md`, on branch `admin-cleanup-tec-2352` of the API. Every route below already exists and keeps its current fields; this adds fields and one refusal. No route is removed and no route is new.
@@ -61,7 +63,7 @@ The clear route exists and stays as it is: `POST /admin/system/mail-guard/clear`
 | `label` | string | Plain name, sentence case, British spelling. Show as given. |
 | `channel` | `"email"` or `"push"` | |
 | `trigger` | `"automatic"` or `"by_hand"` | `automatic`: a cron or a member's action sends it. `by_hand`: it goes only when an admin presses Send or a script is run. |
-| `switch` | string or null | The code name of its own switch in `service/campaigns/switches.py` (or `community_weekly`, `referral_intro_cron` for the two cron switches outside it). Null when it has no switch. |
+| `switch` | string or null | The code name of its own switch in `service/campaigns/switches.py` (or `community_weekly` for the weekly email's cron switch, which is outside it). Null when it has no switch. |
 | `on` | bool | Whether it can send now: its own switch and any feature switch it also needs (questions, gatherings, Together, matchmaker) are all on. True when it has no switch. For a by-hand row, true means a press would send. |
 | `sends_30d` | int or null | Sends in the last 30 days. Email: messages accepted by the mail provider (`email_outbox.state = 'accepted'`, `sent_at` in 30 days), members and non-members alike. Push: members logged in `push_send_log`. Null for the 4 real-time pushes (new like, match, chat message, profile view), which no log counts. |
 | `last_sent_at` | ISO string or null | The latest such send, all time; null when never, or not counted. |

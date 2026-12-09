@@ -9,7 +9,7 @@ from __future__ import annotations
 import duotypes as t
 
 from service.api.decorators import aget
-from service.admin import is_admin, require_admin
+from service.admin import dashboard, is_admin, require_admin
 from service.admin.queries import (
     Q_OVERVIEW_KPIS,
     Q_OVERVIEW_SIGNUPS_30D,
@@ -75,7 +75,14 @@ def get_admin_overview(s: t.SessionInfo):
         members_30d = [dict(r) for r in tx.execute(Q_OVERVIEW_MEMBERS_30D, dict(ex=_excluded())).fetchall()]
         recent = [dict(r) for r in tx.execute(Q_OVERVIEW_RECENT_ACTIVITY).fetchall()]
         recent_all = [dict(r) for r in tx.execute(Q_OVERVIEW_RECENT_ACTIVITY_ALL).fetchall()]
+        # TEC-2352: whether any payment is live (the admin hides Paying
+        # members and Premium adds until one is), and how many opted-in
+        # members have never been featured (the Needs you line).
+        live = dashboard.live_payments(tx)
+        never_featured = dashboard.motw_never_featured(tx)
     return {
+        'live_payments': live,
+        'motw_never_featured': never_featured,
         'kpis': dict(kpis),
         'signups_30d': _empty_when_nothing(signups_30d, ('waitlist', 'beta', 'person')),
         'referral_ctr_7d': _empty_when_nothing(referral_ctr_7d, ('clicks', 'signups')),

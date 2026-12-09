@@ -56,8 +56,13 @@ def get_admin_users(s: t.SessionInfo):
                      deletion_requested_at=iso(r['deletion_requested_at']))
                 for r in tx.execute(Q_USERS_LIST, params).fetchall()]
         total_row = tx.execute(Q_USERS_COUNT, params).fetchone()
+        # The one member count (TEC-2352). `total` counts rows on the list,
+        # waitlist and beta rows included, so it is not "members".
+        from service.admin import dashboard
+        members = dashboard.member_total(tx)
     total = int(total_row['total']) if total_row else 0
     return {
+        'member_total': members,
         'rows': rows,
         'total': total,
         'page': page,

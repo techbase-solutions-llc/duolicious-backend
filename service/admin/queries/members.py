@@ -63,9 +63,25 @@ def counted_member_sql(alias: str = 'p', *, active: bool = True) -> str:
     """A member the Growth tab and Overview's member total count: the rule
     above (current_member_sql when `active`, signed_up_member_sql when not),
     and not one of the staff or test addresses in service/growth/queries.py
-    EXCLUDED_EMAILS (bind `%(ex)s` with `_excluded()`). History (the weekly
+    EXCLUDED_EMAILS (bind `%(ex)s` with `_excluded()`). An active count also
+    leaves out a member who has asked to be deleted (TEC-2352, the one
+    member count; not_leaving_sql below). History (the weekly
     funnel) passes active=False: a member who has since deactivated still
     liked who they liked. Until TEC-2144 it left out admins only by role,
     so a moderator counted."""
-    rule = current_member_sql(alias) if active else signed_up_member_sql(alias)
-    return f"({rule} AND lower({alias}.email) <> ALL(%(ex)s))"
+    if not active:
+        return f"({signed_up_member_sql(alias)} AND lower({alias}.email) <> ALL(%(ex)s))"
+    return (f"({current_member_sql(alias)} AND {not_leaving_sql(alias)}"
+            f" AND lower({alias}.email) <> ALL(%(ex)s))")
+
+
+def not_leaving_sql(alias: str = 'p') -> str:
+    """The `person` row aliased `alias` has not asked for its account to be
+    deleted. One member count (TEC-2352, admin clean-up of 8 Dec 2026): a
+    member counted on the dashboard is activated, not staff or a tester, not
+    deactivated by an admin, not a staff or test address, and not leaving.
+    Until then a member waiting out a deletion still counted. Overview's
+    member_total (overview.Q_OVERVIEW_MEMBER_TOTAL) is that count, and every
+    response that carries member_total reads it."""
+    return f"({alias}.deletion_requested_at IS NULL)"
+
