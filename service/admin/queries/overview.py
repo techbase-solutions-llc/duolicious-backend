@@ -11,6 +11,12 @@ from service.admin.queries.members import (
 
 _MEMBER = member_sql('person')
 _MEMBER_P = member_sql('p')
+# The recent activity feeds show what members did, so staff (admin, mod) and
+# testers leave them (9 Dec 2026): a tester's report against a staff account
+# read on Overview as a real report. Their actions stay on the Audit tab and
+# their reports in Moderation. Admin actions keep their own line.
+_REAL = signed_up_member_sql('person')
+_REAL_P = signed_up_member_sql('p')
 # Sign-ups and active members count as the System tab counts them
 # (TEC-2144): a sign-up is anyone but staff and testers, deactivated since or
 # not, so a past day never changes; an active member is also activated and
@@ -225,7 +231,7 @@ _RECENT_BRANCHES = f"""
         -- `object` so the row can open the user drawer instead.
         SELECT 'signup_member' AS kind, name AS subject, uuid::text AS object,
                sign_up_time AT TIME ZONE 'UTC' AS created_at
-          FROM person WHERE {_MEMBER} ORDER BY sign_up_time DESC LIMIT 10
+          FROM person WHERE {_REAL} ORDER BY sign_up_time DESC LIMIT 10
     ) sub_person
     UNION ALL SELECT * FROM (
         SELECT 'signup' AS kind, email AS subject, NULL::text AS object,
@@ -289,19 +295,19 @@ _MEMBER_EVENTS = f"""
                                 ORDER BY matched_at DESC LIMIT 20) u) x
           JOIN person a ON a.id = x.user_a_id
           JOIN person b ON b.id = x.user_b_id
-         WHERE {member_sql('a')} AND {member_sql('b')}
+         WHERE {signed_up_member_sql('a')} AND {signed_up_member_sql('b')}
          ORDER BY x.at DESC LIMIT 10
     ) sub_match
     UNION ALL SELECT * FROM (
         SELECT 'verified' AS kind, v.name AS subject, v.uuid::text AS object, v.at AS created_at
           FROM (SELECT * FROM (SELECT p.name, p.uuid, p.id_verified_at AS at FROM person p
-                                WHERE p.id_verified_at IS NOT NULL AND {_MEMBER_P}
+                                WHERE p.id_verified_at IS NOT NULL AND {_REAL_P}
                                 ORDER BY p.id_verified_at DESC LIMIT 10) i
                 UNION ALL
                 SELECT * FROM (SELECT p.name, p.uuid,
                                       (j.expires_at - INTERVAL '3 days') AT TIME ZONE 'UTC'
                                  FROM verification_job j JOIN person p ON p.id = j.person_id
-                                WHERE j.status = 'success' AND {_MEMBER_P}
+                                WHERE j.status = 'success' AND {_REAL_P}
                                 ORDER BY j.expires_at DESC LIMIT 10) j) v
          ORDER BY v.at DESC LIMIT 10
     ) sub_verified
@@ -313,7 +319,7 @@ _MEMBER_EVENTS = f"""
           JOIN person p ON p.id = COALESCE(
                og.member_person_id,
                (SELECT pe.id FROM person pe WHERE pe.normalized_email = og.normalized_email LIMIT 1))
-         WHERE {_MEMBER_P}
+         WHERE {_REAL_P}
          ORDER BY e.created_at DESC LIMIT 10
     ) sub_gathering
     UNION ALL SELECT * FROM (
@@ -324,14 +330,14 @@ _MEMBER_EVENTS = f"""
          WHERE e.event_type = 'checkout.session.completed'
            AND COALESCE(e.payload->'data'->'object'->>'mode', e.payload->>'mode') = 'payment'
            AND {live_stripe_event('e')}
-           AND {_MEMBER_P}
+           AND {_REAL_P}
          ORDER BY e.received_at DESC LIMIT 10
     ) sub_purchase
     UNION ALL SELECT * FROM (
         SELECT 'deletion_requested' AS kind, p.name AS subject, p.uuid::text AS object,
                p.deletion_requested_at AS created_at
           FROM person p
-         WHERE p.deletion_requested_at IS NOT NULL AND {_MEMBER_P}
+         WHERE p.deletion_requested_at IS NOT NULL AND {_REAL_P}
          ORDER BY p.deletion_requested_at DESC LIMIT 10
     ) sub_deletion"""
 
@@ -352,6 +358,8 @@ Q_OVERVIEW_RECENT_ACTIVITY_ALL = f"""{_RECENT_BRANCHES}    UNION ALL SELECT * FR
                r.reported_at AT TIME ZONE 'UTC' AS created_at
           FROM person_report r
           JOIN person reported ON reported.id = r.reported_id
+          LEFT JOIN person reporter ON reporter.id = r.reporter_id
+         WHERE reporter.id IS NULL OR {signed_up_member_sql('reporter')}
          ORDER BY r.reported_at DESC LIMIT 10
     ) sub_report
     UNION ALL SELECT * FROM (
@@ -361,14 +369,16 @@ Q_OVERVIEW_RECENT_ACTIVITY_ALL = f"""{_RECENT_BRANCHES}    UNION ALL SELECT * FR
           JOIN person p ON p.id::text = e.app_user_id
          WHERE {_subscription_checkout('e')}
            AND {live_stripe_event('e')}
-           AND {_MEMBER_P}
+           AND {_REAL_P}
          ORDER BY e.received_at DESC LIMIT 10
     ) sub_premium
     UNION ALL SELECT * FROM (
-        SELECT 'feedback' AS kind, category AS subject, id::text AS object,
-               created_at
-          FROM feedback
-         ORDER BY created_at DESC LIMIT 10
+        SELECT 'feedback' AS kind, f.category AS subject, f.id::text AS object,
+               f.created_at
+          FROM feedback f
+          LEFT JOIN person p ON p.id = f.person_id
+         WHERE p.id IS NULL OR {_REAL_P}
+         ORDER BY f.created_at DESC LIMIT 10
     ) sub_feedback{_MEMBER_EVENTS}
     ORDER BY created_at DESC LIMIT 20
 """
