@@ -30,8 +30,8 @@ def _rows():
 
 
 def setup_function():
-    _apply('0066_growth_foundations.sql')
-    _apply('0067_quick_questions.sql')
+    # Only this file: re-running older migrations here, after the suite's
+    # later ones, would undo what those changed for the tests after it.
     _apply('0106_quick_questions_more.sql')
     _apply('0106_quick_questions_more.sql')
 
