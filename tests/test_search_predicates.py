@@ -46,15 +46,29 @@ EXPECTED_ADDITIONS = [
 ]
 
 
+# What has changed on purpose since 20 Oct, each exactly once, as (now, then)
+# squashed text. TEC-2397: a flagged account that has verified is back.
+def _expected_changes() -> list[tuple[str, str]]:
+    from service.search.predicates import held_for_verification_sql
+    return [(
+        'intended this; the rewritten search lost it). A flagged account -- that has '
+        'verified is back (TEC-2397). AND NOT ' + held_for_verification_sql('p'),
+        'intended this; the rewritten search lost it). AND NOT p.verification_required',
+    )]
+
+
 def test_the_deck_query_means_what_it_meant():
     """The fragments replace the clauses word for word: the query's text
     with whitespace collapsed is the text it had on 20 Oct, plus exactly the
-    matchmaker's additions."""
+    matchmaker's additions and the changes made on purpose since."""
     from service.search.sql import Q_UNCACHED_SEARCH_2
     text = _squash(Q_UNCACHED_SEARCH_2)
     for added in EXPECTED_ADDITIONS:
         assert text.count(added) == 1, added
         text = text.replace(added, '')
+    for now, then in _expected_changes():
+        assert text.count(now) == 1, now
+        text = text.replace(now, then)
     assert text == SNAPSHOT
 
 

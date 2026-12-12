@@ -111,6 +111,18 @@ def wants_children_sql(p: str) -> str:
       )"""
 
 
+def held_for_verification_sql(p: str) -> str:
+    """SQL boolean: the person row aliased `p` is held out of member-facing
+    lists for verification (TEC-2397). A flagged account
+    (`verification_required`, set by a trustworthy report or a location
+    update, and sticky) is held only until it verifies. Verified is the chat
+    send gate's rule (service/chat/verification: `verification_level_id > 1`)
+    or a tier above none, which a Gold pass sets on its own. The visitors
+    list already read it this way."""
+    return (f"({p}.verification_required AND {p}.verification_level_id <= 1"
+            f" AND {p}.ahavah_verification_tier = 'none')")
+
+
 def deck_base_sql(p: str, owner: Optional[str]) -> str:
     """Whom the deck could show at all: activated, a member (not staff),
     not hidden from strangers, not held for verification, with an approved
@@ -131,7 +143,7 @@ def deck_base_sql(p: str, owner: Optional[str]) -> str:
       {p}.activated
       AND {member_sql(p)}
       AND NOT {p}.hide_me_from_strangers
-      AND NOT {p}.verification_required
+      AND NOT {held_for_verification_sql(p)}
       AND EXISTS (
           SELECT 1 FROM photo ph_base
           WHERE ph_base.person_id = {p}.id

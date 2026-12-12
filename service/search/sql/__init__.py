@@ -18,7 +18,9 @@ Until Phase 1, the stubs below return an empty/minimal result so that:
   - The frontend renders an empty Search/Discover tab gracefully
 """
 
-from service.search.predicates import age_bounds_sql, calendar_sql, gender_sql, torah_level_sql
+from service.search.predicates import (
+    age_bounds_sql, calendar_sql, gender_sql, held_for_verification_sql, torah_level_sql,
+)
 from service.man_woman import opposite_gender_sql
 from commonsql import Q_COMPUTED_FLAIR  # noqa: F401  # re-exported via `from service.search.sql import *` (consumed by service/person/__init__.py)
 
@@ -205,8 +207,9 @@ prospect_pool AS (
 
       -- Automod: a trustworthy report flags verification_required;
       -- flagged accounts leave deck + map until they verify (0018
-      -- intended this; the rewritten search lost it).
-      AND NOT p.verification_required
+      -- intended this; the rewritten search lost it). A flagged account
+      -- that has verified is back (TEC-2397).
+      AND NOT {held_for_verification_sql('p')}
 
       -- Matchmaker (TEC-1845, 6.10): a searcher who chose "Do not match me
       -- with members who share conversations with a mentor" does not see
@@ -489,8 +492,9 @@ Q_MAP_MARKERS = f"""
     WHERE p.activated
       -- Automod: a trustworthy report flags verification_required;
       -- flagged accounts leave deck + map until they verify (0018
-      -- intended this; the rewritten search lost it).
-      AND NOT p.verification_required
+      -- intended this; the rewritten search lost it). A flagged account
+      -- that has verified is back (TEC-2397).
+      AND NOT {held_for_verification_sql('p')}
       AND p.id != %(searcher_person_id)s
       -- Men see women and women see men, never otherwise (TEC-1845,
       -- 26 Oct 2026). The viewer's own gender decides, so a viewer with

@@ -56,6 +56,7 @@ from service.man_woman import man_woman_pair_sql, opposite_gender_sql, staff_sql
 from service.questions.pushes import quiet, zone
 from service.questions.schedule import resting
 from service.spotlight.country import display_country
+from service.search.predicates import held_for_verification_sql
 from service.spotlight.restdays import BARBADOS
 
 LIKES_WAITING = 'likes_waiting_push'
@@ -216,7 +217,7 @@ def _newcomer_sql(viewer: str) -> str:
            AND n.sign_up_time > NOW() - make_interval(days => {NEWCOMER_DAYS})
            AND upper(n.country) = upper({viewer}.country)
            AND {opposite_gender_sql('n', f'{viewer}.id')}
-           AND NOT n.hide_me_from_strangers AND NOT n.verification_required
+           AND NOT n.hide_me_from_strangers AND NOT {held_for_verification_sql('n')}
            AND EXISTS (SELECT 1 FROM photo ph WHERE ph.person_id = n.id AND ph.moderation_status = 'approved')
            AND NOT is_deck_suppressed({viewer}.id, n.id)
            AND NOT is_blocked_pair({viewer}.id, n.id)"""

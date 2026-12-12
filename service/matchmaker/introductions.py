@@ -28,6 +28,7 @@ from typing import Optional
 
 from service.admin.queries.members import member_sql
 from service.man_woman import man_woman_pair_sql, opposite_gender_sql
+from service.search.predicates import held_for_verification_sql
 from service.matchmaker import MatchmakerError, first_name, is_uuid
 
 WEEKLY_LIMIT = 5
@@ -80,7 +81,7 @@ def _reach_sql(intro: str) -> dict[str, str]:
         # The map's own predicates (service/search/sql Q_MAP_MARKERS): the
         # gender opposite the introducer's (TEC-2039: never both), narrowed
         # by their saved genders, a real city, an approved photo.
-        'map': f"""(NOT p.verification_required
+        'map': f"""(NOT {held_for_verification_sql('p')}
                     AND {opposite_gender_sql('p', intro)}
                     AND (NOT EXISTS (SELECT 1 FROM search_preference_gender g WHERE g.person_id = {intro})
                          OR p.gender_id IN (SELECT g.gender_id FROM search_preference_gender g
