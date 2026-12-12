@@ -137,6 +137,12 @@ Q_USER_PROFILE = """
         COALESCE(p.entitlements, ARRAY[]::text[]) AS entitlements,
         p.subscription_expires_at,
         p.ahavah_verification_tier::text AS verification_tier,
+        -- What the member app's Verified section reads for "Video selfie
+        -- verified" (ahavah-web src/lib/verification-badges.ts), and the
+        -- flag that holds an unverified account out of the deck. The
+        -- drawer offers Verify test account on them (TEC-2397).
+        (p.verified_age OR p.verified_gender OR p.verified_ethnicity) AS video_selfie_verified,
+        p.verification_required,
         p.deletion_requested_at,
         p.location_short_friendly AS location_short,
         p.location_long_friendly AS location_long,

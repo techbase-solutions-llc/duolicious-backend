@@ -9,6 +9,7 @@ Endpoints:
   POST   /admin/users/:uuid/reactivate           : undo soft delete
   DELETE /admin/users/:uuid                      : hard delete (requires confirm_email)
   POST   /admin/users/:uuid/clear-onboardee      : wipe onboardee + sessions
+  POST   /admin/users/:uuid/verify-test-account  : a tester's Bronze selfie pass
 
 Every mutation calls require_admin(s) FIRST, then performs the mutation
 and writes one admin_audit_log row in the same api_tx EXCEPT for the
@@ -493,3 +494,117 @@ def post_clear_onboardee(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
             metadata={'reason': req.reason, 'cleared': cleared},
         )
     return {'ok': True, 'cleared': cleared}
+
+
+# ----- TEST ACCOUNTS -------------------------------------------------------
+
+# What the account held before, for the audit row and the `changed` answer.
+_Q_VERIFY_TEST_ACCOUNT_BEFORE = """
+    SELECT p.id, p.email,
+           COALESCE(p.roles, ARRAY[]::text[]) AS roles,
+           (SELECT vl.name FROM verification_level vl
+             WHERE vl.id = p.verification_level_id) AS verification_level,
+           p.ahavah_verification_tier::text AS verification_tier,
+           p.verified_age, p.verified_gender, p.verified_ethnicity,
+           p.verification_required,
+           EXISTS (SELECT 1 FROM photo ph
+                    WHERE ph.person_id = p.id
+                      AND ph.verified IS DISTINCT FROM
+                          (ph.moderation_status = 'approved')) AS photos_differ
+      FROM person p
+     WHERE p.uuid = %(uuid)s::uuid
+       FOR UPDATE
+"""
+
+# A Bronze video-selfie pass, as Q_UPDATE_VERIFICATION_STATUS
+# (service/cron/verificationjobrunner/sql) writes one on success with at
+# least one matched photo: the 'Photos' level, the tier ratcheted up to
+# bronze and never down, age and gender verified, ethnicity verified when
+# one was claimed (verification.verify: the classifier's ethnicity is None
+# when the job claims none, and the job claims none for 'Unanswered'), and
+# the matched photos verified. Every approved photo counts as matched;
+# there is no selfie, so no verification_job row (those are deleted after 3
+# days in any case). verification_required is cleared too, which a real
+# pass leaves alone: held_for_verification_sql lets a verified account back
+# in either way.
+_Q_VERIFY_TEST_ACCOUNT = """
+    WITH updated_person AS (
+        UPDATE person p
+           SET verification_level_id = (
+                   SELECT id FROM verification_level WHERE name = 'Photos'),
+               ahavah_verification_tier = CASE
+                   WHEN p.ahavah_verification_tier = 'none'
+                   THEN 'bronze'::ahavah_verification_tier
+                   ELSE p.ahavah_verification_tier
+               END,
+               verified_age = TRUE,
+               verified_gender = TRUE,
+               verified_ethnicity = EXISTS (
+                   SELECT 1 FROM ethnicity e
+                    WHERE e.id = p.ethnicity_id AND e.name <> 'Unanswered'),
+               verification_required = FALSE
+         WHERE p.id = %(person_id)s
+        RETURNING p.ahavah_verification_tier::text AS verification_tier,
+                  p.verified_ethnicity
+    ), updated_photo AS (
+        UPDATE photo
+           SET verified = (moderation_status = 'approved')
+         WHERE person_id = %(person_id)s
+    )
+    SELECT verification_tier, verified_ethnicity FROM updated_person
+"""
+
+
+@apost('/admin/users/<uuid>/verify-test-account')
+@validate(t.PostLifecycle)
+def post_verify_test_account(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
+    """Give a test account the outcome of a Bronze video-selfie pass
+    (TEC-2397). A tester who plays an account of the other gender cannot
+    pass its selfie check, because the classifier compares their face with
+    the account's claimed gender. Testers only: a member verifies
+    themselves. Idempotent; `changed` says whether anything was written."""
+    from service.testers import TESTER_ROLE
+    require_admin(s)
+    require_uuid(uuid)
+    # A presence bump or a location update on the same row under
+    # REPEATABLE READ fails to serialize; nothing is written and the admin
+    # can try again, as with a role change.
+    try:
+        with api_tx() as tx:
+            before = tx.execute(_Q_VERIFY_TEST_ACCOUNT_BEFORE, dict(uuid=uuid)).fetchone()
+            if before is None:
+                abort(404)
+            if TESTER_ROLE not in (before['roles'] or []):
+                return dict(error='not_a_tester',
+                            message='Only a test account can be verified here. '
+                                    'A member verifies with their own selfie.'), 409
+            after = tx.execute(_Q_VERIFY_TEST_ACCOUNT,
+                               dict(person_id=int(before['id']))).fetchone()
+            changed = bool(
+                before['verification_level'] != 'Photos'
+                or before['verification_tier'] != after['verification_tier']
+                or before['verified_age'] is not True
+                or before['verified_gender'] is not True
+                or before['verified_ethnicity'] != after['verified_ethnicity']
+                or before['verification_required']
+                or before['photos_differ'])
+            record_audit(
+                tx, s, 'verify_test_account',
+                target_email=before['email'], target_uuid=uuid,
+                metadata={
+                    'reason': req.reason,
+                    'changed': changed,
+                    'before': {
+                        'verification_level': before['verification_level'],
+                        'verification_tier': before['verification_tier'],
+                        'verified_age': before['verified_age'],
+                        'verified_gender': before['verified_gender'],
+                        'verified_ethnicity': before['verified_ethnicity'],
+                        'verification_required': before['verification_required'],
+                    },
+                },
+            )
+    except psycopg.errors.SerializationFailure:
+        return dict(error='conflict'), 409
+    return {'ok': True, 'changed': changed,
+            'verification_tier': after['verification_tier']}
