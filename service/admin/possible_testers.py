@@ -6,8 +6,10 @@ An account is a possible test account when all hold:
 - it does not have the tester role and is not waiting out a deletion
   (staff without the tester role are included: a staff account used for
   testing needs the role too);
-- it has a duo_session row whose ip_address equals that of a duo_session
-  row of an account with the tester role;
+- it has a signed-in duo_session row whose ip_address equals that of a
+  signed-in duo_session row of an account with the tester role (an
+  unfinished sign-in counts on neither side: anyone can ask for a code for
+  any address, from any network);
 - staff have not cleared that pair with "Not a tester"
   (possible_tester_clear, migration 0108).
 
@@ -36,14 +38,14 @@ from service.admin.queries.members import not_leaving_sql
 from service.testers import tester_sql
 
 # Every (account, tester) pair by the rule, with last_seen: the later of the
-# two accounts' newest sessions on an address they share. `{only}` narrows
+# two accounts' newest signed-in sessions on an address they share. `{only}` narrows
 # the candidate side to one account.
 _PAIRS = """
     tester_address AS (
         SELECT s.ip_address, s.person_id AS tester_id, max(s.session_expiry) AS expiry
           FROM duo_session s
           JOIN person t ON t.id = s.person_id
-         WHERE {is_tester} AND s.ip_address IS NOT NULL
+         WHERE {is_tester} AND s.signed_in AND s.ip_address IS NOT NULL
          GROUP BY s.ip_address, s.person_id
     ),
     pair AS (
@@ -52,7 +54,8 @@ _PAIRS = """
           FROM tester_address ta
           JOIN duo_session s ON s.ip_address = ta.ip_address
           JOIN person p ON p.id = s.person_id
-         WHERE NOT {is_candidate_tester}
+         WHERE s.signed_in
+           AND NOT {is_candidate_tester}
            AND {not_leaving}
            {only}
            AND NOT EXISTS (SELECT 1 FROM possible_tester_clear c

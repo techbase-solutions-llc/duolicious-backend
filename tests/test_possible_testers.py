@@ -42,7 +42,8 @@ def _v4() -> str:
     return f'192.0.2.{random.randint(1, 254)}'
 
 
-def _session(person: dict, ip: str | None, seen: datetime | None = None) -> datetime:
+def _session(person: dict, ip: str | None, seen: datetime | None = None,
+             signed_in: bool = True) -> datetime:
     """A session for `person` from `ip`, started at `seen` (UTC). duo_session
     has no start column: a row's session_expiry is its start plus 6 months,
     as the column's default sets it. Returns the time the list reads back
@@ -52,11 +53,12 @@ def _session(person: dict, ip: str | None, seen: datetime | None = None) -> date
         row = tx.execute(
             """INSERT INTO duo_session (session_token_hash, email, person_id, otp,
                                         ip_address, signed_in, session_expiry)
-               SELECT %(h)s, email, id, '123456', %(ip)s::inet, TRUE,
+               SELECT %(h)s, email, id, '123456', %(ip)s::inet, %(si)s,
                       (%(at)s AT TIME ZONE 'UTC') + INTERVAL '6 months'
                  FROM person WHERE id = %(p)s
                RETURNING session_expiry - INTERVAL '6 months' AS seen""",
-            dict(h=uuid4().hex + uuid4().hex, ip=ip, at=seen, p=person['id'])).fetchone()
+            dict(h=uuid4().hex + uuid4().hex, ip=ip, at=seen, p=person['id'],
+                 si=signed_in)).fetchone()
     return row['seen'].replace(tzinfo=timezone.utc)
 
 
@@ -124,6 +126,28 @@ def test_a_different_address_is_not_listed(make_person):
     _session(m, _v6())
     _session(m, None)
     assert _listed(m) == {}
+
+
+def test_an_unfinished_sign_in_on_either_side_does_not_count(make_person):
+    """Only signed-in sessions count: anyone can ask for a code for any
+    address, so a code requested for a member from a tester's network (or for
+    a tester from a member's) says nothing about who uses the account."""
+    ip1, ip2 = _v6(), _v6()
+    t = _tester(make_person, 'PtUnfinishedTester')
+    m = make_person(name='PtUnfinished')
+    _session(t, ip1, _ago(days=3))
+    _session(m, ip1, signed_in=False)
+    _session(t, ip2, signed_in=False)
+    _session(m, ip2)
+    assert _listed(m) == {}
+    # A signed-in session on the shared address lists it, and an unfinished
+    # sign-in's later time is not its last_seen.
+    seen = _session(m, ip1, _ago(days=2))
+    _session(m, ip1, _ago(minutes=5), signed_in=False)
+    _session(t, ip1, _ago(minutes=1), signed_in=False)
+    got = _listed(m)[m['uuid']]
+    assert got['testers'] == [{'uuid': t['uuid'], 'name': 'PtUnfinishedTester'}]
+    assert _parse(got['last_seen']) == seen
 
 
 def test_two_members_sharing_an_address_are_not_listed(make_person):
