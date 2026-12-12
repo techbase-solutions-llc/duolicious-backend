@@ -1769,3 +1769,25 @@ def waiting_note_schema():
     with api_tx() as tx:
         for name in (WAITING_NOTE_MIGRATION, WAITING_NOTE_PUSH_MIGRATION, WAITING_NOTE_TAP_MIGRATION):
             tx.execute((migrations / name).read_text(encoding='utf-8'))
+
+
+# ---------------------------------------------------------------------------
+# Possible test accounts (TEC-2396)
+# ---------------------------------------------------------------------------
+# Migration 0108: possible_tester_clear, the pairs staff cleared with "Not a
+# tester". Idempotent, as the deploy needs. Autouse, since GET /admin/overview
+# counts possible test accounts and reads the table, so any file that calls
+# it would fail on a database built by initapi.py alone.
+
+POSSIBLE_TESTER_MIGRATION = '0108_possible_tester_clear.sql'
+
+
+@pytest.fixture(scope='session', autouse=True)
+def possible_tester_schema():
+    from pathlib import Path
+
+    from database import api_tx
+
+    path = Path(__file__).resolve().parent.parent / 'migrations' / POSSIBLE_TESTER_MIGRATION
+    with api_tx() as tx:
+        tx.execute(path.read_text(encoding='utf-8'))

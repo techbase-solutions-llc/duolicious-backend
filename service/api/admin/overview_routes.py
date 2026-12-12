@@ -9,7 +9,7 @@ from __future__ import annotations
 import duotypes as t
 
 from service.api.decorators import aget
-from service.admin import dashboard, is_admin, require_admin
+from service.admin import dashboard, is_admin, possible_testers, require_admin
 from service.admin.queries import (
     Q_OVERVIEW_KPIS,
     Q_OVERVIEW_SIGNUPS_30D,
@@ -80,9 +80,13 @@ def get_admin_overview(s: t.SessionInfo):
         # members have never been featured (the Needs you line).
         live = dashboard.live_payments(tx)
         never_featured = dashboard.motw_never_featured(tx)
+        # TEC-2396: accounts that share a network address with a tester
+        # (the Needs you line; the list is GET /admin/possible-testers).
+        possible = possible_testers.count_possible(tx)
     return {
         'live_payments': live,
         'motw_never_featured': never_featured,
+        'possible_testers': possible,
         'kpis': dict(kpis),
         'signups_30d': _empty_when_nothing(signups_30d, ('waitlist', 'beta', 'person')),
         'referral_ctr_7d': _empty_when_nothing(referral_ctr_7d, ('clicks', 'signups')),
