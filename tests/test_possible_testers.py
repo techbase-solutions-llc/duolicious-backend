@@ -82,9 +82,14 @@ def _listed(*people: dict) -> dict:
     return {r['uuid']: r for r in rows if r['uuid'] in want}
 
 
-def _count() -> int:
-    with api_tx('read committed') as tx:
-        return possible_testers.count_possible(tx)
+def _count_is_the_list() -> int:
+    """count_possible, checked against list_possible read in the same
+    transaction, so another run on the shared database cannot move one
+    between the two reads."""
+    with api_tx('repeatable read') as tx:
+        n = possible_testers.count_possible(tx)
+        assert n == len({r['uuid'] for r in possible_testers.list_possible(tx)})
+    return n
 
 
 def _ago(**kw) -> datetime:
@@ -103,7 +108,6 @@ def test_an_account_sharing_an_address_with_a_tester_is_listed(make_person):
     ip = _v6()
     t = _tester(make_person, 'PtDaniel')
     m = make_person(name='PtSarah')
-    before = _count()
     _session(t, ip)
     _session(m, ip)
     got = _listed(m)
@@ -114,7 +118,7 @@ def test_an_account_sharing_an_address_with_a_tester_is_listed(make_person):
     assert entry['email'].endswith('@example.com')
     assert entry['joined'] and _parse(entry['joined']).tzinfo is not None
     assert entry['testers'] == [{'uuid': t['uuid'], 'name': 'PtDaniel'}]
-    assert _count() == before + 1
+    assert _count_is_the_list() >= 1
     # The tester itself is never listed.
     assert t['uuid'] not in _listed(t)
 
@@ -165,10 +169,9 @@ def test_a_marked_account_drops_out(make_person):
     _session(t, ip)
     _session(m, ip)
     assert m['uuid'] in _listed(m)
-    before = _count()
     _roles(m, 'tester')
     assert _listed(m) == {}
-    assert _count() == before - 1
+    _count_is_the_list()
 
 
 def test_staff_without_the_tester_role_are_listed(make_person):
@@ -305,12 +308,11 @@ def test_not_a_tester_clears_every_pair_and_is_audited(client, admin_headers, ma
         _session(t, ip)
         _session(m, ip)
     assert m['uuid'] in _listed(m)
-    before = _count()
     r = client.post(f"/admin/possible-testers/{m['uuid']}/clear", headers=admin_headers)
     assert r.status_code == 200
     assert r.get_json() == {'ok': True}
     assert _listed(m) == {}
-    assert _count() == before - 1
+    _count_is_the_list()
     with api_tx('read committed') as tx:
         pairs = tx.execute("""SELECT tester_id, cleared_by FROM possible_tester_clear
                                WHERE person_id = %(p)s ORDER BY tester_id""",
@@ -323,9 +325,23 @@ def test_not_a_tester_clears_every_pair_and_is_audited(client, admin_headers, ma
         email = tx.execute('SELECT email FROM person WHERE id = %(i)s', dict(i=m['id'])).fetchone()['email']
     assert audit[0]['target_email'] == email
     assert sorted(audit[0]['metadata']['testers']) == sorted([t1['uuid'], t2['uuid']])
-    # A second clear finds nothing new and still answers ok.
+    # A second clear finds nothing new: it answers ok and audits nothing.
     r = client.post(f"/admin/possible-testers/{m['uuid']}/clear", headers=admin_headers)
     assert r.status_code == 200 and r.get_json() == {'ok': True}
+    assert len(_audit(m['uuid'])) == 1
+
+
+def test_clearing_an_account_with_nothing_listed_is_ok_and_not_audited(client, admin_headers,
+                                                                      make_person, audit_cleanup):
+    m = make_person(name='PtNothingListed')
+    audit_cleanup(m['uuid'])
+    _session(m, _v6())
+    r = client.post(f"/admin/possible-testers/{m['uuid']}/clear", headers=admin_headers)
+    assert r.status_code == 200 and r.get_json() == {'ok': True}
+    assert _audit(m['uuid']) == []
+    with api_tx('read committed') as tx:
+        assert tx.execute('SELECT 1 FROM possible_tester_clear WHERE person_id = %(p)s',
+                          dict(p=m['id'])).fetchone() is None
 
 
 def test_a_new_tester_on_the_same_address_flags_it_again(client, admin_headers, make_person,
@@ -355,8 +371,6 @@ def test_clearing_an_unknown_account_is_404(client, admin_headers, uuid):
 
 
 def test_the_overview_carries_the_count(client, admin_headers, make_person):
-    before = client.get('/admin/overview', headers=admin_headers).get_json()['possible_testers']
-    assert before == _count()
     ip = _v6()
     t = _tester(make_person, 'PtOverviewTester')
     a, b = make_person(name='PtOverA'), make_person(name='PtOverB')
@@ -367,7 +381,11 @@ def test_the_overview_carries_the_count(client, admin_headers, make_person):
     r = client.get('/admin/overview', headers=admin_headers)
     assert r.status_code == 200
     body = r.get_json()
-    assert body['possible_testers'] == before + 2
+    # Both accounts are listed once each, so the count holds at least 2; an
+    # exact figure would depend on what other runs leave in the database.
+    assert set(_listed(a, b)) == {a['uuid'], b['uuid']}
+    assert isinstance(body['possible_testers'], int) and body['possible_testers'] >= 2
+    _count_is_the_list()
     assert 'motw_never_featured' in body
 
 

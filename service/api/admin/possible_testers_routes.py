@@ -5,8 +5,9 @@
   POST /admin/possible-testers/<uuid>/clear  "Not a tester": clears every
                                              current pair of that account
 
-Admin sessions only. Clearing is audited in the transaction that makes it,
-by the account and the uuids of the testers cleared. No response or audit
+Admin sessions only. A clear that clears a pair is audited in the
+transaction that makes it, by the account and the uuids of the testers
+cleared; one that finds nothing listed answers ok and writes no audit row. No response or audit
 row carries a network address. Marking an account a tester is the existing
 PATCH /admin/users/<uuid>/roles; once marked it drops out of the list.
 """
@@ -36,7 +37,9 @@ def post_admin_possible_tester_clear(s: t.SessionInfo, uuid: str):
         if row is None:
             return dict(error='not_found'), 404
         testers = possible_testers.clear(tx, row['id'], s.email)
-        record_audit(tx, s, 'possible_tester.clear',
-                     target_email=row['email'], target_uuid=uuid,
-                     metadata=dict(testers=testers))
+        # Nothing listed, nothing cleared: still ok, and nothing to audit.
+        if testers:
+            record_audit(tx, s, 'possible_tester.clear',
+                         target_email=row['email'], target_uuid=uuid,
+                         metadata=dict(testers=testers))
     return dict(ok=True)
