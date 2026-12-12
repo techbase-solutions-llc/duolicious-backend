@@ -335,6 +335,11 @@ def patch_roles(req: t.PatchRoles, s: t.SessionInfo, uuid: str):
             updated = tx.execute(
                 _Q_PATCH_ROLES, dict(uuid=uuid, roles=new),
             ).fetchone()
+            if 'tester' in current and 'tester' in remove and 'tester' not in add:
+                # A test account verified from the admin goes back to what it
+                # held before, unless it has verified for real since (TEC-2397).
+                undo_test_account_verification(
+                    tx, s, int(row['id']), uuid, target_email, req.reason)
             if 'tester' in add and 'tester' not in current:
                 # A tester's gathering is never posted (TEC-2085, decision 3):
                 # any post of one this person hosts that is not yet out stops.
@@ -498,7 +503,8 @@ def post_clear_onboardee(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
 
 # ----- TEST ACCOUNTS -------------------------------------------------------
 
-# What the account held before, for the audit row and the `changed` answer.
+# What the account held before, for the audit row, the `changed` answer and
+# the undo when the tester role is removed.
 _Q_VERIFY_TEST_ACCOUNT_BEFORE = """
     SELECT p.id, p.email,
            COALESCE(p.roles, ARRAY[]::text[]) AS roles,
@@ -507,10 +513,19 @@ _Q_VERIFY_TEST_ACCOUNT_BEFORE = """
            p.ahavah_verification_tier::text AS verification_tier,
            p.verified_age, p.verified_gender, p.verified_ethnicity,
            p.verification_required,
+           ARRAY(SELECT ph.uuid FROM photo ph
+                  WHERE ph.person_id = p.id AND ph.verified
+                  ORDER BY ph.position) AS verified_photos,
+           EXISTS (SELECT 1 FROM photo ph
+                    WHERE ph.person_id = p.id
+                      AND ph.moderation_status = 'approved') AS has_approved_photo,
            EXISTS (SELECT 1 FROM photo ph
                     WHERE ph.person_id = p.id
                       AND ph.verified IS DISTINCT FROM
-                          (ph.moderation_status = 'approved')) AS photos_differ
+                          (ph.moderation_status = 'approved')) AS photos_differ,
+           EXISTS (SELECT 1 FROM verification_job vj
+                    WHERE vj.person_id = p.id
+                      AND vj.status = 'failure') AS has_failed_job
       FROM person p
      WHERE p.uuid = %(uuid)s::uuid
        FOR UPDATE
@@ -523,10 +538,10 @@ _Q_VERIFY_TEST_ACCOUNT_BEFORE = """
 # one was claimed (verification.verify: the classifier's ethnicity is None
 # when the job claims none, and the job claims none for 'Unanswered'), and
 # the matched photos verified. Every approved photo counts as matched;
-# there is no selfie, so no verification_job row (those are deleted after 3
-# days in any case). verification_required is cleared too, which a real
-# pass leaves alone: held_for_verification_sql lets a verified account back
-# in either way.
+# there is no selfie, so no verification_job row is written. The person's
+# failed jobs go, so /check-verification does not report an old failure.
+# verification_required is cleared too, which a real pass leaves alone:
+# held_for_verification_sql lets a 'Photos' account back in either way.
 _Q_VERIFY_TEST_ACCOUNT = """
     WITH updated_person AS (
         UPDATE person p
@@ -550,6 +565,9 @@ _Q_VERIFY_TEST_ACCOUNT = """
         UPDATE photo
            SET verified = (moderation_status = 'approved')
          WHERE person_id = %(person_id)s
+    ), deleted_failures AS (
+        DELETE FROM verification_job
+         WHERE person_id = %(person_id)s AND status = 'failure'
     )
     SELECT verification_tier, verified_ethnicity FROM updated_person
 """
@@ -578,6 +596,11 @@ def post_verify_test_account(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
                 return dict(error='not_a_tester',
                             message='Only a test account can be verified here. '
                                     'A member verifies with their own selfie.'), 409
+            # A real pass needs a photo the selfie matches.
+            if not before['has_approved_photo']:
+                return dict(error='no_photos',
+                            message='This test account has no approved photo. '
+                                    'Approve one first.'), 409
             after = tx.execute(_Q_VERIFY_TEST_ACCOUNT,
                                dict(person_id=int(before['id']))).fetchone()
             changed = bool(
@@ -587,7 +610,8 @@ def post_verify_test_account(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
                 or before['verified_gender'] is not True
                 or before['verified_ethnicity'] != after['verified_ethnicity']
                 or before['verification_required']
-                or before['photos_differ'])
+                or before['photos_differ']
+                or before['has_failed_job'])
             record_audit(
                 tx, s, 'verify_test_account',
                 target_email=before['email'], target_uuid=uuid,
@@ -601,6 +625,7 @@ def post_verify_test_account(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
                         'verified_gender': before['verified_gender'],
                         'verified_ethnicity': before['verified_ethnicity'],
                         'verification_required': before['verification_required'],
+                        'verified_photos': list(before['verified_photos'] or []),
                     },
                 },
             )
@@ -608,3 +633,84 @@ def post_verify_test_account(req: t.PostLifecycle, s: t.SessionInfo, uuid: str):
         return dict(error='conflict'), 409
     return {'ok': True, 'changed': changed,
             'verification_tier': after['verification_tier']}
+
+
+# The last verify-test-account that wrote anything, if no undo has come
+# since and no real verification either: a Bronze or Silver job that
+# succeeded after it (rows are kept 3 days, expires_at is creation + 3
+# days), or a Gold pass (id_verified_at).
+_Q_TEST_ACCOUNT_VERIFICATION_TO_UNDO = """
+    WITH last_verify AS (
+        SELECT created_at, metadata
+          FROM admin_audit_log
+         WHERE target_uuid = %(uuid)s::uuid
+           AND action = 'verify_test_account'
+           AND COALESCE((metadata->>'changed')::boolean, FALSE)
+         ORDER BY created_at DESC
+         LIMIT 1
+    )
+    SELECT lv.metadata->'before' AS before
+      FROM last_verify lv
+      JOIN person p ON p.uuid = %(uuid)s::uuid
+     WHERE NOT EXISTS (
+               SELECT 1 FROM admin_audit_log u
+                WHERE u.target_uuid = %(uuid)s::uuid
+                  AND u.action = 'undo_verify_test_account'
+                  AND u.created_at > lv.created_at)
+       AND NOT EXISTS (
+               SELECT 1 FROM verification_job vj
+                WHERE vj.person_id = p.id
+                  AND vj.status = 'success'
+                  AND vj.verification_level_id = (
+                      SELECT id FROM verification_level WHERE name = 'Photos')
+                  AND vj.expires_at - INTERVAL '3 days' > lv.created_at)
+       AND (p.id_verified_at IS NULL OR p.id_verified_at <= lv.created_at)
+"""
+
+_Q_UNDO_TEST_ACCOUNT_VERIFICATION = """
+    WITH updated_person AS (
+        UPDATE person
+           SET verification_level_id = COALESCE(
+                   (SELECT id FROM verification_level WHERE name = %(level)s),
+                   verification_level_id),
+               ahavah_verification_tier = %(tier)s::ahavah_verification_tier,
+               verified_age = %(age)s,
+               verified_gender = %(gender)s,
+               verified_ethnicity = %(ethnicity)s
+         WHERE id = %(person_id)s
+        RETURNING id
+    )
+    UPDATE photo
+       SET verified = (uuid = ANY(%(photos)s::TEXT[]))
+     WHERE person_id = %(person_id)s
+"""
+
+
+def undo_test_account_verification(tx, s, person_id: int, uuid: str,
+                                   email: str | None, reason: str) -> bool:
+    """When the tester role comes off an account that verify-test-account
+    verified, with no real verification since, put back what the route
+    found (TEC-2397): the level, the tier, the verified_* fields and which
+    photos were verified. A member is never left holding a pass they did
+    not earn. verification_required is left as it is. Audited as
+    undo_verify_test_account in the caller's transaction. Returns whether
+    anything was undone."""
+    row = tx.execute(_Q_TEST_ACCOUNT_VERIFICATION_TO_UNDO, dict(uuid=uuid)).fetchone()
+    if row is None or not row['before']:
+        return False
+    before = row['before']
+    tx.execute(_Q_UNDO_TEST_ACCOUNT_VERIFICATION, dict(
+        person_id=person_id,
+        level=before.get('verification_level'),
+        tier=before.get('verification_tier') or 'none',
+        age=bool(before.get('verified_age')),
+        gender=bool(before.get('verified_gender')),
+        ethnicity=bool(before.get('verified_ethnicity')),
+        photos=list(before.get('verified_photos') or []),
+    ))
+    record_audit(
+        tx, s, 'undo_verify_test_account',
+        target_email=email, target_uuid=uuid,
+        metadata={'reason': reason, 'restored': before},
+    )
+    return True

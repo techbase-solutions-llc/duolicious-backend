@@ -109,38 +109,80 @@ def test_an_unverified_flagged_account_stays_hidden(flagged):
     assert not _on_map(me, her)
 
 
-@pytest.mark.parametrize('level,tier', [
-    # The chat gate's rule: anything above 'No verification'.
-    ('Basics only', 'none'),
-    ('Photos', 'none'),
-    # A tier above none, which a Gold pass sets on its own.
-    ('No verification', 'bronze'),
-    ('No verification', 'gold'),
-])
-def test_a_flagged_account_that_has_verified_is_back(flagged, level, tier):
-    me, her = flagged
+def _level_and_tier(person, level, tier):
     with api_tx() as tx:
         tx.execute(
             """UPDATE person
                   SET verification_level_id = (SELECT id FROM verification_level
                                                 WHERE name = %(l)s),
                       ahavah_verification_tier = %(t)s::ahavah_verification_tier
-                WHERE id = %(i)s""", dict(l=level, t=tier, i=her['id']))
+                WHERE id = %(i)s""", dict(l=level, t=tier, i=person['id']))
+
+
+def _chat_held(person) -> bool:
+    from service.chat.verification import _Q_VERIFICATION_REQUIRED
+    with api_tx() as tx:
+        return tx.execute(_Q_VERIFICATION_REQUIRED,
+                          dict(person_id=person['id'])).fetchone() is not None
+
+
+def test_a_flagged_account_whose_selfie_matched_its_photos_is_back(flagged):
+    me, her = flagged
+    _level_and_tier(her, 'Photos', 'none')
     assert not _held(her)
+    assert not _chat_held(her)
     assert _on_deck(me, her)
     assert _on_map(me, her)
 
 
-def test_the_newcomers_push_and_introductions_read_the_same_rule():
+@pytest.mark.parametrize('level,tier', [
+    # A selfie that matched none of the photos is not enough.
+    ('Basics only', 'none'),
+    # Ruling (TEC-2397): the tier is not read. Gold from Stripe Identity
+    # alone does not lift a hold.
+    ('No verification', 'bronze'),
+    ('No verification', 'gold'),
+    ('Basics only', 'gold'),
+])
+def test_a_flagged_account_below_photos_stays_held(flagged, level, tier):
+    me, her = flagged
+    _level_and_tier(her, level, tier)
+    assert _held(her)
+    assert _chat_held(her)
+    assert not _on_deck(me, her)
+    assert not _on_map(me, her)
+
+
+def test_an_unflagged_account_is_never_held(flagged):
+    me, her = flagged
+    _set(her, verification_required=False)
+    assert not _held(her)
+    assert not _chat_held(her)
+    assert _on_deck(me, her)
+
+
+def test_every_surface_reads_the_one_rule():
     from pathlib import Path
+
+    from commonsql import held_for_verification_sql
+    from service.chat.verification import _Q_VERIFICATION_REQUIRED
+    from service.person.sql import Q_VISITORS
+    from service.search.sql import Q_MAP_MARKERS, Q_UNCACHED_SEARCH_2
+    assert held_for_verification_sql('person') in _Q_VERIFICATION_REQUIRED
+    assert held_for_verification_sql('prospect') in Q_VISITORS
+    assert '__HELD_PROSPECT__' not in Q_VISITORS
+    assert held_for_verification_sql('p') in Q_MAP_MARKERS
+    assert held_for_verification_sql('p') in Q_UNCACHED_SEARCH_2
     root = Path(__file__).resolve().parent.parent
     for path in ('service/notifications/auto_pushes.py', 'service/matchmaker/introductions.py',
-                 'service/search/predicates.py', 'service/search/sql/__init__.py'):
+                 'service/search/predicates.py', 'service/search/sql/__init__.py',
+                 'service/person/sql/__init__.py', 'service/chat/verification/__init__.py'):
         text = (root / path).read_text(encoding='utf-8')
         code = '\n'.join(l for l in text.splitlines() if not l.strip().startswith('--'))
-        assert 'NOT p.verification_required' not in code, path
-        assert 'NOT n.verification_required' not in code, path
-        assert 'NOT {p}.verification_required' not in code, path
+        for old in ('NOT p.verification_required', 'NOT n.verification_required',
+                    'NOT {p}.verification_required', 'NOT prospect.verification_required',
+                    'verification_level_id <= 1'):
+            assert old not in code, (path, old)
 
 
 # ---------------------------------------------------------------------------
@@ -234,7 +276,7 @@ def test_the_audit_row_is_written(client, testers, admin_headers):
     assert meta['before'] == dict(
         verification_level='No verification', verification_tier='none',
         verified_age=False, verified_gender=False, verified_ethnicity=False,
-        verification_required=True)
+        verification_required=True, verified_photos=[])
 
 
 def test_a_second_call_changes_nothing(client, testers, admin_headers):
@@ -310,3 +352,135 @@ def test_a_reason_is_required(client, testers, admin_headers):
                     json={'reason': ''}, headers=admin_headers)
     assert r.status_code == 400
     assert _person(testers['daniel'])['verified_gender'] is False
+
+
+def _job(person, status, level='No verification'):
+    with api_tx() as tx:
+        return tx.execute(
+            """INSERT INTO verification_job (person_id, status, message, photo_uuid,
+                                             verification_level_id)
+               VALUES (%(i)s, %(s)s::verification_job_status, 'x', md5(random()::text),
+                       (SELECT id FROM verification_level WHERE name = %(l)s))
+               RETURNING id""", dict(i=person['id'], s=status, l=level)).fetchone()['id']
+
+
+def _jobs(person) -> list[str]:
+    with api_tx() as tx:
+        return [r['status'] for r in tx.execute(
+            'SELECT status::text AS status FROM verification_job WHERE person_id = %(i)s ORDER BY id',
+            dict(i=person['id'])).fetchall()]
+
+
+def test_an_account_with_no_approved_photo_is_refused(client, testers, admin_headers):
+    daniel = testers['daniel']
+    with api_tx() as tx:
+        tx.execute("UPDATE photo SET moderation_status = 'rejected' WHERE person_id = %(i)s",
+                   dict(i=daniel['id']))
+    r = _verify(client, admin_headers, daniel['uuid'])
+    assert r.status_code == 409
+    body = r.get_json()
+    assert body['error'] == 'no_photos'
+    assert 'approved photo' in body['message']
+    assert _person(daniel)['verified_gender'] is False
+    assert _audit_rows(daniel['uuid']) == []
+
+
+def test_old_failed_checks_are_cleared(client, testers, admin_headers):
+    daniel = testers['daniel']
+    _job(daniel, 'failure')
+    _job(daniel, 'failure')
+    assert _verify(client, admin_headers, daniel['uuid']).status_code == 200
+    assert _jobs(daniel) == []
+    # Nothing else to clear: a second call changes nothing.
+    r = _verify(client, admin_headers, daniel['uuid'])
+    assert r.get_json()['changed'] is False
+
+
+def _remove_tester(client, admin_headers, person):
+    r = client.patch(f"/admin/users/{person['uuid']}/roles",
+                     json={'remove': ['tester'], 'reason': 'Labs is over'}, headers=admin_headers)
+    assert r.status_code == 200, r.get_data(as_text=True)
+
+
+def _undo_rows(uuid: str) -> list[dict]:
+    with api_tx() as tx:
+        return [dict(r) for r in tx.execute(
+            """SELECT metadata FROM admin_audit_log
+                WHERE target_uuid = %(u)s::uuid AND action = 'undo_verify_test_account'""",
+            dict(u=uuid)).fetchall()]
+
+
+def _photo_verified(uuid: str) -> bool:
+    with api_tx() as tx:
+        return tx.execute('SELECT verified FROM photo WHERE uuid = %(u)s',
+                          dict(u=uuid)).fetchone()['verified']
+
+
+def test_removing_the_tester_role_undoes_the_verification(client, testers, admin_headers):
+    daniel = testers['daniel']
+    assert _verify(client, admin_headers, daniel['uuid']).status_code == 200
+    _remove_tester(client, admin_headers, daniel)
+    assert _person(daniel) == dict(
+        level='No verification', tier='none', verified_age=False, verified_gender=False,
+        verified_ethnicity=False,
+        # Left as it is: the ruling restores what the pass wrote.
+        verification_required=False)
+    assert _photo_verified(testers['photo']) is False
+    rows = _undo_rows(daniel['uuid'])
+    assert len(rows) == 1
+    assert rows[0]['metadata']['reason'] == 'Labs is over'
+    assert rows[0]['metadata']['restored']['verification_tier'] == 'none'
+
+
+def test_what_the_account_held_before_comes_back(client, testers, admin_headers):
+    daniel = testers['daniel']
+    with api_tx() as tx:
+        tx.execute("""UPDATE person SET ahavah_verification_tier = 'silver',
+                             verification_level_id = (SELECT id FROM verification_level
+                                                       WHERE name = 'Basics only')
+                       WHERE id = %(i)s""", dict(i=daniel['id']))
+    assert _verify(client, admin_headers, daniel['uuid']).status_code == 200
+    _remove_tester(client, admin_headers, daniel)
+    after = _person(daniel)
+    assert (after['level'], after['tier'], after['verified_gender']) == ('Basics only', 'silver', False)
+
+
+def test_a_real_verification_since_is_kept(client, testers, admin_headers):
+    daniel = testers['daniel']
+    assert _verify(client, admin_headers, daniel['uuid']).status_code == 200
+    _job(daniel, 'success', 'Photos')
+    _remove_tester(client, admin_headers, daniel)
+    assert _person(daniel)['level'] == 'Photos'
+    assert _person(daniel)['verified_gender'] is True
+    assert _undo_rows(daniel['uuid']) == []
+
+
+def test_a_gold_pass_since_is_kept(client, testers, admin_headers):
+    daniel = testers['daniel']
+    assert _verify(client, admin_headers, daniel['uuid']).status_code == 200
+    with api_tx() as tx:
+        tx.execute("UPDATE person SET ahavah_verification_tier = 'gold', "
+                   "id_verified_at = NOW() + INTERVAL '1 second' WHERE id = %(i)s",
+                   dict(i=daniel['id']))
+    _remove_tester(client, admin_headers, daniel)
+    assert _person(daniel)['tier'] == 'gold'
+    assert _undo_rows(daniel['uuid']) == []
+
+
+def test_it_is_undone_once(client, testers, admin_headers):
+    daniel = testers['daniel']
+    assert _verify(client, admin_headers, daniel['uuid']).status_code == 200
+    _remove_tester(client, admin_headers, daniel)
+    r = client.patch(f"/admin/users/{daniel['uuid']}/roles",
+                     json={'add': ['tester'], 'reason': 'back'}, headers=admin_headers)
+    assert r.status_code == 200
+    _remove_tester(client, admin_headers, daniel)
+    assert len(_undo_rows(daniel['uuid'])) == 1
+
+
+def test_an_account_never_verified_here_is_left_alone(client, testers, admin_headers):
+    daniel = testers['daniel']
+    _level_and_tier(daniel, 'Photos', 'bronze')
+    _remove_tester(client, admin_headers, daniel)
+    assert _person(daniel)['level'] == 'Photos'
+    assert _undo_rows(daniel['uuid']) == []
