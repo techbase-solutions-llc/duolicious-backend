@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from commonsql import held_for_verification_sql  # noqa: F401  # re-exported (TEC-2397)
 from service.admin.queries.members import member_sql
 from service.man_woman import opposite_gender_sql
 from service.testers import tester_sql
@@ -109,18 +110,6 @@ def wants_children_sql(p: str) -> str:
           OR {p}.ahavah_extra->>'wantsChildren' = %(wants_children)s::TEXT
           OR {p}.ahavah_extra->>'wantsChildren' IS NULL
       )"""
-
-
-def held_for_verification_sql(p: str) -> str:
-    """SQL boolean: the person row aliased `p` is held out of member-facing
-    lists for verification (TEC-2397). A flagged account
-    (`verification_required`, set by a trustworthy report or a location
-    update, and sticky) is held only until it verifies. Verified is the chat
-    send gate's rule (service/chat/verification: `verification_level_id > 1`)
-    or a tier above none, which a Gold pass sets on its own. The visitors
-    list already read it this way."""
-    return (f"({p}.verification_required AND {p}.verification_level_id <= 1"
-            f" AND {p}.ahavah_verification_tier = 'none')")
 
 
 def deck_base_sql(p: str, owner: Optional[str]) -> str:

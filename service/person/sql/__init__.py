@@ -1,5 +1,5 @@
 import constants
-from commonsql import Q_IS_ALLOWED_CLUB_NAME, Q_COMPUTED_FLAIR
+from commonsql import Q_IS_ALLOWED_CLUB_NAME, Q_COMPUTED_FLAIR, held_for_verification_sql
 from service.config import USER_IMAGES_BASE_URL
 from service.man_woman import profile_shown_sql, view_counts_sql
 
@@ -3817,11 +3817,8 @@ WITH checker AS (
             NOT visited_pass_2.invisible
         )
     AND
-        (
-            NOT prospect.verification_required
-        OR
-            prospect.verification_level_id > 1
-        )
+        -- Held for verification (TEC-2397, commonsql).
+        NOT __HELD_PROSPECT__
 )
 SELECT
     json_build_object(
@@ -3855,6 +3852,7 @@ SELECT
 FROM
     visited_pass_3
 """
+Q_VISITORS = Q_VISITORS.replace('__HELD_PROSPECT__', held_for_verification_sql('prospect'))
 
 Q_MARK_VISITORS_CHECKED = """
 UPDATE

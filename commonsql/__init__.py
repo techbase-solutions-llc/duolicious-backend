@@ -178,3 +178,20 @@ Q_COMPUTED_FLAIR = """
     WHERE
         e IS NOT NULL
 """
+
+
+# 'Photos' in verification_level: a selfie check matched the member's own
+# photos (Q_UPDATE_VERIFICATION_LEVEL_ASSIGN above, and the Bronze cron).
+PHOTOS_VERIFICATION_LEVEL_ID = 3
+
+
+def held_for_verification_sql(p: str) -> str:
+    """SQL boolean: the person row aliased `p` is held for verification
+    (TEC-2397). A flagged account (`verification_required`, set by a
+    trustworthy report or a location update, and sticky) is held until a
+    selfie check matches its photos (level 'Photos'). The one rule for the
+    deck, the map, the matchmaker, the newcomers push, the visitors list and
+    the chat send gate. The tier is not read: Gold from Stripe Identity alone
+    does not lift a hold."""
+    return (f"({p}.verification_required"
+            f" AND {p}.verification_level_id < {PHOTOS_VERIFICATION_LEVEL_ID})")

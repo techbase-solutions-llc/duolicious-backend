@@ -52,7 +52,8 @@ or `verified_ethnicity` is true.
 (`PostLifecycle`, 1 to 512 characters).
 
 - `require_admin`, then `require_uuid`; unknown uuid 404.
-- 409 `{"error": "not_a_tester"}` unless `roles` holds 'tester'.
+- 409 `{"error": "not_a_tester"}` unless `roles` holds 'tester'; 409
+  `{"error": "no_photos"}` without an approved photo.
 - Writes the person and photo columns above (every approved photo counts as
   matched; there is no selfie, so no `verification_job` row) and clears
   `verification_required`.
@@ -81,3 +82,38 @@ verified (level or tier) is back in; the route succeeds for a tester who then
 appears in another tester's deck and shows the Verified signals on their
 profile; non-tester 409; non-admin 403; unknown 404; audit row written;
 repeat call is a no-op. Admin: tsc, node tests, next build.
+
+## Rulings after review (12 Dec)
+
+Ruling 1, one rule for the hold. What: an account is held while
+`verification_required AND verification_level_id < 3` (3 is 'Photos', a
+selfie that matched its photos). The tier is not read, so Gold from Stripe
+alone does not lift a hold. One helper, `held_for_verification_sql` in
+`commonsql`, is read by the deck, the map, `deck_base_sql`, introductions,
+the newcomers push, the visitors list and the chat send gate. Why: the
+surfaces disagreed (chat and visitors let 'Basics only' through, the deck
+let nothing through), and 'Basics only' proves no face match. Cost if
+wrong: a flagged account at 'Basics only' or Gold-only stays out of decks,
+chat and visitors until it passes a photo-matched selfie; production has 0
+flagged accounts above level 1 today, so nobody changes state on release.
+
+Ruling 2, the tester role coming off undoes the route. What: removing
+'tester' from an account whose last changing `verify_test_account` has no
+`undo_verify_test_account` after it, and no real verification since (a
+successful 'Photos' verification_job created after it, or `id_verified_at`
+after it), puts back the level, tier, `verified_*` fields and which photos
+were verified, as the route's audit row recorded them, in the same
+transaction, audited as `undo_verify_test_account`. `verification_required`
+is left as it is. Why: a member must never hold a pass they did not earn.
+Cost if wrong: job rows are deleted after 3 days, so a real Bronze pass more
+than 3 days old at the time of the role change cannot be seen and is undone;
+the member then verifies again.
+
+## Fixes after review
+
+- 409 `no_photos` for an account with no approved photo.
+- The route deletes the person's failed verification_job rows in the same
+  transaction, so /check-verification does not report an old failure.
+- Admin: the button also shows for a tester still held
+  (`verification_required`); the phone note sits below it and names the
+  desktop-only actions; the dialog body is one sentence.

@@ -1,6 +1,8 @@
 from async_lru_cache import AsyncLruCache
+from commonsql import held_for_verification_sql
 from database.asyncdatabase import api_tx
 
+# Held for verification, the one rule the deck and map read (TEC-2397).
 _Q_VERIFICATION_REQUIRED = f"""
 SELECT
     1
@@ -9,9 +11,7 @@ FROM
 WHERE
     id = %(person_id)s
 AND
-    verification_required
-AND
-    verification_level_id <= 1
+    {held_for_verification_sql('person')}
 """
 
 
