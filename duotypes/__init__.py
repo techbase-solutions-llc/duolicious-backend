@@ -466,6 +466,15 @@ class DeletePerson(BaseModel):
     reason: str = Field(min_length=1, max_length=512)
 
 
+class PostBan(BaseModel):
+    """Admin POST /admin/users/:uuid/ban body (TEC-2441). `confirm_email` must
+    match person.email; `thank_reporters` writes a thank-you notice to each
+    member who reported them."""
+    confirm_email: str = Field(min_length=3, max_length=320)
+    reason: str = Field(min_length=1, max_length=512)
+    thank_reporters: bool = True
+
+
 class PostFeedback(BaseModel):
     """Public POST /feedback body. Stored + emailed to admin. Email is optional
     (anonymous-friendly); category is constrained; message is required."""

@@ -8,6 +8,7 @@ Endpoints:
   POST   /admin/users/:uuid/deactivate           : soft delete
   POST   /admin/users/:uuid/reactivate           : undo soft delete
   DELETE /admin/users/:uuid                      : hard delete (requires confirm_email)
+  POST   /admin/users/:uuid/ban                  : ban and erase (requires confirm_email)
   POST   /admin/users/:uuid/clear-onboardee      : wipe onboardee + sessions
   POST   /admin/users/:uuid/verify-test-account  : a tester's Bronze selfie pass
 
@@ -32,26 +33,11 @@ from service.tokens import (
     debit as tokens_debit,
 )
 from database import api_tx
-from antiabuse.antispam.signupemail import normalize_email
 from service.spotlight.withdrawal import withdraw_member
 from service.person import exit_answer
-from service.hard_delete import (
-    Q_DELETE_BETA_SIGNUP_OF,
-    Q_DELETE_EVENT_DATA_OF,
-    Q_DELETE_INBOX_OF,
-    Q_DELETE_JOIN_INVITES_OF,
-    Q_DELETE_LEADS_OF,
-    Q_DELETE_MATCHMAKER_DATA_OF,
-    Q_DELETE_TOOL_DATA_OF,
-    Q_DELETE_WAITLIST_OF,
-    delete_covers,
-    erase_hosting,
-    matchmaker_keys,
-    Q_PURGE_HELD_MESSAGES_OF,
-    Q_STAGE_AUDIO_FOR_REMOVAL,
-    Q_STAGE_PHOTOS_FOR_REMOVAL,
-)
-from service.referrals import Q_FORGET_CLICK_INVITER, Q_PURGE_REFERRALS_OF
+from service.hard_delete import delete_covers
+from service.erase import erase_person
+from service.moderation import ban as _ban
 
 
 # ----- helpers -------------------------------------------------------------
@@ -131,25 +117,6 @@ _Q_REACTIVATE = """
            before_state.deletion_requested_at IS NOT NULL AS had_pending_deletion
       FROM reactivated
       JOIN before_state ON before_state.id = reactivated.id
-"""
-
-# The club decrement reads person_club as it was before the cascade, as
-# a member's own Q_DELETE_ACCOUNT does, and only for an activated
-# member: a deactivated one was already taken off (TEC-1845 admin audit,
-# Minor 5).
-_Q_HARD_DELETE = """
-    WITH target AS (
-        SELECT id, activated FROM person WHERE uuid = %(uuid)s::uuid
-    ),
-    decrement_club AS (
-        UPDATE club SET
-            count_members = GREATEST(0, count_members - 1)
-        FROM person_club
-        WHERE person_club.club_name = club.name
-          AND person_club.person_id IN (SELECT id FROM target WHERE activated)
-    )
-    DELETE FROM person WHERE uuid = %(uuid)s::uuid
-    RETURNING email, uuid::text AS uuid
 """
 
 _Q_PATCH_ROLES = """
@@ -427,53 +394,12 @@ def delete_person(req: t.DeletePerson, s: t.SessionInfo, uuid: str):
             # can't cascade-wipe the wrong row. FK cascade handles photos,
             # likes, messages, sessions, etc.
             abort(400)
-        # Wave 1 F03: withdraw Spotlight before the hard-delete below removes
-        # the row -- the removal task's own person_id/request_key columns
-        # are what survives to tell the admin worker who it was for.
-        withdraw_member(tx, int(row['id']), 'admin_delete')
-        # Nothing cascades from person to the referral tables (migration
-        # 0037), so the address is cleared here, as the deletion cron does
-        # (service/cron/pendingdeletion). Until 13 Oct 2026 this route left
-        # it in both.
-        if row['email']:
-            emails = [row['email']]
-            tx.execute(Q_PURGE_REFERRALS_OF, dict(emails=emails))
-            tx.execute(Q_FORGET_CLICK_INVITER, dict(emails=emails))
-        # The member's photos and voice recording go to the CDN cleaners'
-        # queues before the cascade removes the rows that name them, and
-        # their inbox, waitlist and beta rows (no cascade) go with them, as
-        # in the deletion cron. Until 13 Oct 2026 this route did none of it,
-        # so the files stayed fetchable.
-        person_ids = [int(row['id'])]
-        tx.execute(Q_STAGE_PHOTOS_FOR_REMOVAL, dict(ids=person_ids))
-        tx.execute(Q_STAGE_AUDIO_FOR_REMOVAL, dict(ids=person_ids))
-        # Unmatch (TEC-1845): both sides of any held conversation, before the
-        # cascade, as the deletion cron does. Bound with the stored uuid, not
-        # the path: ::uuid finds a uuid typed without hyphens or in capitals,
-        # and the held rows name the person by its canonical text.
-        tx.execute(Q_PURGE_HELD_MESSAGES_OF, dict(ids=person_ids, uuids=[row['uuid']]))
-        # Together (TEC-1845), before the person delete: a guest's seat
-        # cascades off person, and the shared game is found by it.
-        tx.execute(Q_DELETE_TOOL_DATA_OF, dict(
-            nes=[normalize_email(row['email'])] if row['email'] else [], ids=person_ids))
-        # Gatherings (TEC-1845): the account's RSVPs, before the person
-        # delete sets their person_id to NULL.
-        tx.execute(Q_DELETE_EVENT_DATA_OF, dict(
-            nes=[normalize_email(row['email'])] if row['email'] else [], ids=person_ids))
-        # Matchmaker (TEC-1845), before the person delete.
-        _nes = [normalize_email(row['email'])] if row['email'] else []
-        tx.execute(Q_DELETE_MATCHMAKER_DATA_OF, dict(nes=_nes, ids=person_ids, keys=matchmaker_keys(_nes)))
-        # Organisers (TEC-1845, in-app plan release 4): what the address
-        # hosts, as the light sign-in's "delete everything" erases it. The
-        # covers go once this transaction has committed.
-        covers = erase_hosting(tx, _nes)
-        del_row = tx.execute(_Q_HARD_DELETE, dict(uuid=uuid)).fetchone()
-        tx.execute(Q_DELETE_INBOX_OF, dict(uuids=[del_row['uuid']]))
-        if row['email']:
-            tx.execute(Q_DELETE_WAITLIST_OF, dict(emails=[row['email']]))
-            tx.execute(Q_DELETE_BETA_SIGNUP_OF, dict(emails=[row['email']]))
-            tx.execute(Q_DELETE_LEADS_OF, dict(nes=[normalize_email(row['email'])]))
-            tx.execute(Q_DELETE_JOIN_INVITES_OF, dict(nes=[normalize_email(row['email'])]))
+        # The erase is shared with the ban and the email-link ban (TEC-2441):
+        # Spotlight, referrals, the CDN queues, held conversations, Together,
+        # Gatherings, Matchmaker, hosting, then the person row and the tables
+        # no cascade reaches. See service/erase.py.
+        covers = erase_person(tx, int(row['id']), 'admin_delete') or []
+        del_row = row
         record_audit(
             tx, s, 'hard_delete',
             target_email=del_row['email'], target_uuid=uuid,
@@ -481,6 +407,41 @@ def delete_person(req: t.DeletePerson, s: t.SessionInfo, uuid: str):
         )
     delete_covers(covers)
     return {'ok': True}
+
+
+@apost('/admin/users/<uuid>/ban')
+@validate(t.PostBan)
+def post_ban(req: t.PostBan, s: t.SessionInfo, uuid: str):
+    """Ban and erase a member (TEC-2441). See service/moderation/ban.py.
+    Staff and the caller can't be banned: an admin or mod is demoted first,
+    on purpose, and a ban of yourself would end the session mid-request."""
+    require_admin(s)
+    require_uuid(uuid)
+    with api_tx() as tx:
+        row = tx.execute(_Q_PERSON_BY_UUID, dict(uuid=uuid)).fetchone()
+        if row is None:
+            abort(404)
+        if s.person_id is not None and int(row['id']) == int(s.person_id):
+            return dict(error='cannot_ban_self'), 403
+        if {'admin', 'mod'} & set(row['roles'] or []):
+            return dict(error='cannot_ban_staff'), 403
+        if (row['email'] or '').strip().lower() != req.confirm_email.strip().lower():
+            # As the hard delete: the typed email must match the stored one.
+            abort(400)
+        done = _ban.ban_member(tx, int(row['id']), thank_reporters=req.thank_reporters)
+        record_audit(
+            tx, s, 'ban',
+            target_email=row['email'], target_uuid=uuid,
+            metadata={'reason': req.reason,
+                      'reports_closed': done['reports_closed'],
+                      'reporters_thanked': len(done['thanked']),
+                      'ip_addresses': done['ips']},
+        )
+    delete_covers(done['covers'])
+    _ban.push_thanks(done['thanked'])
+    return {'ok': True,
+            'reports_closed': done['reports_closed'],
+            'reporters_thanked': len(done['thanked'])}
 
 
 # ----- SUPPORT / DEBUG -----------------------------------------------------

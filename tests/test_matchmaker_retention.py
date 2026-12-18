@@ -232,7 +232,7 @@ def test_an_account_with_no_address_binds_empty_lists():
 def test_the_three_deletion_callers_run_it():
     root = Path(__file__).resolve().parent.parent
     for path in ('service/hard_delete.py', 'service/cron/pendingdeletion/__init__.py',
-                 'service/api/admin/users_action_routes.py'):
+                 'service/erase.py'):
         assert 'Q_DELETE_MATCHMAKER_DATA_OF' in (root / path).read_text(encoding='utf-8'), path
 
 

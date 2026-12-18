@@ -63,8 +63,7 @@ def test_a_hard_delete_takes_both_sides_of_the_held_conversation(client, unmatch
 
 def test_both_deletion_paths_purge_the_hold():
     for path in ('service/cron/pendingdeletion/__init__.py',
-                 'service/api/admin/users_action_routes.py',
-                 'service/person/__init__.py'):
+                 'service/erase.py'):
         assert 'Q_PURGE_HELD_MESSAGES_OF' in Path(f'/app/{path}').read_text(), path
 
 

@@ -150,7 +150,7 @@ def test_an_account_with_no_address_binds_an_empty_list(published, confirmed_gue
 def test_the_three_deletion_callers_run_it():
     root = Path(__file__).resolve().parent.parent
     for path in ('service/hard_delete.py', 'service/cron/pendingdeletion/__init__.py',
-                 'service/api/admin/users_action_routes.py'):
+                 'service/erase.py'):
         text = (root / path).read_text(encoding='utf-8')
         if path.endswith('hard_delete.py'):
             continue  # holds the queries; the two callers below run them

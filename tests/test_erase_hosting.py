@@ -178,6 +178,6 @@ def test_the_deletion_cron_erases_the_members_hosting(make_person, published, ho
 
 def test_every_deletion_path_runs_the_same_erase():
     root = Path(__file__).resolve().parent.parent
-    for path in ('service/cron/pendingdeletion/__init__.py', 'service/api/admin/users_action_routes.py',
+    for path in ('service/cron/pendingdeletion/__init__.py', 'service/erase.py',
                  'service/your_ahavah/__init__.py'):
         assert 'erase_hosting' in (root / path).read_text(encoding='utf-8'), path

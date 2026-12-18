@@ -1580,6 +1580,7 @@ def delete_or_ban_account(
     from service.person import exit_answer as _exit_answer
     from service.spotlight.withdrawal import withdraw_member
 
+    _ban_covers: list = []
     with api_tx() as tx:
         tx.execute('SET LOCAL statement_timeout = 30_000')  # 30 seconds
 
@@ -1588,26 +1589,22 @@ def delete_or_ban_account(
                 Q_ADMIN_BAN,
                 params=dict(token=admin_ban_token)
             ).fetchall()
-            # Wave 1 F03: every departing member's Spotlight footprint has to
-            # be withdrawn BEFORE the hard-delete below removes the person
-            # row -- the removal task's own person_id/request_key columns
-            # are the only surviving record of who it is for.
-            for r in rows:
-                withdraw_member(tx, r['person_id'], 'ban')
-            # Unmatch (TEC-1845): both sides of any held conversation, before
-            # the cascade, as the deletion cron and the admin delete do.
-            if rows:
-                from service.hard_delete import Q_PURGE_HELD_MESSAGES_OF
-                tx.execute(Q_PURGE_HELD_MESSAGES_OF, dict(
-                    ids=[int(r['person_id']) for r in rows],
-                    uuids=[str(r['person_uuid']).lower() for r in rows]))
             # Who did it is not known (the link carries a token, not a
             # session), but that it happened is: one audit row per member,
             # in this transaction, before the delete (TEC-1845 admin audit).
-            # These were the only /admin mutations with no audit at all.
             _audit_email_link_bans(tx, rows)
-            # Admin path: immediate hard-delete, no grace.
-            tx.executemany(Q_DELETE_ACCOUNT, params_seq=rows)
+            # The address for good, as the admin's ban (TEC-2441): Q_ADMIN_BAN
+            # wrote each session's IP address for a month.
+            from service.moderation.ban import write_ban
+            from service.erase import erase_person
+            for r in rows:
+                write_ban(tx, int(r['person_id']))
+            # Admin path: immediate erase, no grace, through the erase the
+            # admin's hard delete and ban use (TEC-2441). Until 18 Dec 2026
+            # this ran Q_DELETE_ACCOUNT, which skipped referrals, Together,
+            # Gatherings, Matchmaker, hosting and the no-cascade tables.
+            for r in rows:
+                _ban_covers += erase_person(tx, int(r['person_id']), 'ban') or []
         elif s:
             rows = [
                 dict(
@@ -1664,6 +1661,11 @@ def delete_or_ban_account(
             import traceback
             print('delete_or_ban_account: deletion-email dispatch failed:')
             print(traceback.format_exc())
+
+    # The banned members' gathering covers, once the erase has committed.
+    if _ban_covers:
+        from service.hard_delete import delete_covers
+        delete_covers(_ban_covers)
 
     return rows
 

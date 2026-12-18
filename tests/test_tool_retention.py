@@ -95,7 +95,7 @@ def test_deleting_an_account_deletes_the_sessions_it_saved_or_shared():
 
 def test_both_deletion_paths_run_it():
     for path in ('service/cron/pendingdeletion/__init__.py',
-                 'service/api/admin/users_action_routes.py'):
+                 'service/erase.py'):
         assert 'Q_DELETE_TOOL_DATA_OF' in pathlib.Path(f'/app/{path}').read_text(), path
 
 

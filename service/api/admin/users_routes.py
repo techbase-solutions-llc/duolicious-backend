@@ -87,6 +87,9 @@ def get_admin_user_detail(s: t.SessionInfo, uuid: str):
         referrals = tx.execute(Q_USER_REFERRAL_STATS, dict(uuid=uuid)).fetchone() or {}
         audit = [dict(r) for r in tx.execute(Q_USER_AUDIT_LOG, dict(uuid=uuid)).fetchall()]
         wl_row = tx.execute(Q_USER_WAITLIST_ANSWERS, dict(uuid=uuid)).fetchone()
+        # The ban dialog's "Thank the n members who reported them" (TEC-2441).
+        from service.moderation.ban import reports_against_uuid
+        against = reports_against_uuid(tx, uuid)
     return {
         'profile': dict(profile),
         'photos': photos,
@@ -97,6 +100,8 @@ def get_admin_user_detail(s: t.SessionInfo, uuid: str):
         'referrals': dict(referrals) if referrals else {'pending': 0, 'graduated': 0, 'credited': 0},
         'audit': audit,
         'waitlist_answers': (wl_row or {}).get('answers'),
+        'open_reports_against': against['reports'],
+        'open_reporters_against': against['reporters'],
     }
 
 
