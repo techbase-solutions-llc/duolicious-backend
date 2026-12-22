@@ -666,11 +666,14 @@ def notify(
     email_event_id: Optional[str] = None,
     kind: Optional[str] = None,
 ):
-    """Per-event dispatch with email fallback. Push if push_<event> is on AND
-    the user has a live subscription; otherwise email if email_<event> is on
-    and an email factory was provided. email_html_factory(unsubscribe_url) ->
-    html, built lazily only when we actually email. Fire-and-forget; never
-    raises to the caller.
+    """Per-event dispatch, each channel on the member's own setting (owner,
+    22 Dec 2026): push if push_<event> is on AND the user has a live
+    subscription; email if email_<event> is on and an email factory was
+    provided; both when both are on. Email used to be only a fallback when
+    no push could go, so a member with both on never got the email.
+    email_html_factory(unsubscribe_url) -> html, built lazily only when we
+    actually email. Fire-and-forget; never raises to the caller, and a
+    failed push never stops the email.
 
     A like or match email is queued in the outbox under `email_event_id`
     (see enqueue_event_email); without one it gets a fresh id. Other events
@@ -683,7 +686,9 @@ def notify(
         ):
             send_to_user_safe(
                 person_id, title, body, url, tag, event_kind=event_kind, kind=kind)
-            return
+    except Exception:
+        print(traceback.format_exc())
+    try:
         if (
             email_html_factory is not None
             and _email_allowed_for_event(person_id, event_kind)

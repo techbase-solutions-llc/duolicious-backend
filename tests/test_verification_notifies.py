@@ -276,10 +276,11 @@ def _subscribe(person_id: int) -> None:
 @pytest.mark.parametrize('result_name', ['basics_only', 'failure'])
 def test_a_member_with_verification_notifications_on_is_told(
         monkeypatch, make_person, result_name):
-    """The control for the test below: this harness does deliver."""
+    """The control for the test below: this harness does deliver. With push
+    and email both on, the member gets both (owner, 22 Dec 2026)."""
     person = make_person()
     _subscribe(person['id'])
-    _set_preference(person['id'], push_verification=True)
+    _set_preference(person['id'], push_verification=True, email_verification=True)
     delivered = _delivery_harness(monkeypatch)
     job = _queue_job(person['id'])
 
@@ -289,7 +290,7 @@ def test_a_member_with_verification_notifications_on_is_told(
     monkeypatch.setattr(runner, 'verify', fake_verify)
     asyncio.run(runner.do_verification_job(job))
 
-    assert delivered == ['push']
+    assert delivered == ['push', 'email']
 
 
 @pytest.mark.parametrize('result_name', ['basics_only', 'failure'])
