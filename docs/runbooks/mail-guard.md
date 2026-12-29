@@ -12,6 +12,8 @@ again. Written after the dormancy loop of 2 Nov 2026: a dry run of
   its `service/cron/autodeactivate2/__init__.py` still emails during a dry run. Run
   `git rebase origin/ahavah/main` first, then confirm that `autodeactivate2_once` returns before
   any send when `DRY_RUN` is on. A force-push of the old branch brings the loop back.
+  `autodeactivate2` was removed on 29 Dec 2026 (TEC-2534) and replaced by
+  `service/cron/inactivityretention`; after the rebase the branch must not bring the folder back.
 - **A manual rollback runs no tests.** The rollback command in
   `.github/workflows/deploy-ahavah.yml` goes straight to the droplet; the `rules` job never sees
   it. Never roll back to a commit before eb5b1b3. After any rollback, the outside watchdog
@@ -19,7 +21,9 @@ again. Written after the dormancy loop of 2 Nov 2026: a dry run of
 - **The live dry-run value.** `.env.production.template` and the compose default both say
   `DUO_CRON_AUTODEACTIVATE2_DRY_RUN=true`, as decided on 1 Oct 2026. The live
   `.env.production` on the droplet was not read when this was written; whoever has droplet
-  access should confirm it says `true` or leaves it unset.
+  access should confirm it says `true` or leaves it unset. Since 29 Dec 2026 (TEC-2534) the job
+  that replaced it reads `DUO_CRON_INACTIVITY_RETENTION_DRY_RUN` (default `true`) and the switch
+  `AHAVAH_INACTIVITY_RETENTION_ENABLED` (default `0`).
 
 ## Stop everything now
 

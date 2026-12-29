@@ -151,9 +151,10 @@ what else goes quiet and for how long that is acceptable:
   (`spotlight_removal_task.deadline_at`, migration 0046) to pass unwatched,
   since the overdue count this pause otherwise keeps visible stops updating
   too.
-- `autodeactivate2_forever`, `clean_photos_forever`, `clean_audio_forever`,
+- `inactivity_retention_forever` (replaced `autodeactivate2_forever` on
+  29 Dec 2026, TEC-2534), `clean_photos_forever`, `clean_audio_forever`,
   `send_beta_reengagement_forever` -- routine housekeeping and reporting
-  (re-read: autodeactivation email, unused-photo and unused-audio object
+  (re-read: the inactivity notices, pause and closure, unused-photo and unused-audio object
   store cleanup, beta re-engagement email; none of the three touches
   moderation or safety). Safe to pause for hours; nothing time-critical.
 - `entitlements_forever` -- strips an expired premium entitlement, hourly.

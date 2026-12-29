@@ -4,7 +4,7 @@ Linear: TEC-2534
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** waiting on the owner's approval and the answers in "Questions for the owner". Nothing is built.
+**Status:** approved by the owner on 29 Dec 2026 with the suggested answer to every question below. Building.
 
 **Goal:** A member who stops using Ahavah stays visible for a year, is told before anything changes, is paused (hidden, restored by any visit) at 12 months away, and has their account closed at 2 years away. The privacy page and terms say so.
 
@@ -46,7 +46,7 @@ So the first pause notice would go out in about 5 months at the earliest. Nothin
 ## Global constraints
 
 - No em dashes. Sentence case. British spelling. Digits. No serial comma. Torah-observant believers, never Jewish framing.
-- Every email renders through `emails/base.py render()` with a `title_image()` brand asset. No hand-rolled display type (CI guard `tests/test_email_templates_use_the_brand_shell.py`). The two new title images come from Claude Design (Task 3).
+- Every email renders through `emails/base.py render()` with a `title_image()` brand asset. No hand-rolled display type (CI guard `tests/test_email_templates_use_the_brand_shell.py`). The two new title images are rendered with the existing title script (see Rulings).
 - The owner reads a proof of each email before the switch goes on. The switch and the dry run ship off and on respectively.
 - No email during a rest period (`service/spotlight/restdays.py`): the cron holds and sends after.
 - Never nest `api_tx`. No literal `%` in psycopg SQL.
@@ -280,7 +280,7 @@ Reason: it is the only code that signs a member out on every device and needs an
 - [ ] Release the privacy and terms change on the web app at the same time as the dry run goes off, so the policy is published before the job can act.
 - [ ] Close TEC-2534 with the commits; record the switch state in the Ahavah state memory.
 
-## Questions for the owner
+## Questions for the owner (answered 29 Dec 2026: every suggestion approved)
 
 1. **Numbers.** 12 months to pause and 2 years to close, with notices 14 and 30 days ahead. Different numbers change only constants.
 2. **Who gets the notices.** We suggest every eligible member, including those who unsubscribed from news, because it is about their account (sent as exempt mail, as the deletion email is). Bounced or suppressed addresses still get nothing.
@@ -288,6 +288,14 @@ Reason: it is the only code that signs a member out on every device and needs an
 4. **Existing conversations.** While paused, the member is hidden from Discover, the map and introductions. We suggest their existing matches keep the conversation, as with any member who is away; Task 1 checks what the chat code does today for an `activated = FALSE` peer and keeps it that way unless you say otherwise.
 5. **Removing `autodeactivate2`.** We suggest removing it (Task 4). Say if you would rather keep it switched off.
 6. **A welcome back note.** Not in this plan. A paused member who returns sees the app as normal. A note would be a new screen and needs a design first.
+
+## Rulings made during the build (29 Dec 2026)
+
+- **Title images.** Rendered with `ahavah-web/scripts/render-title-png.mjs` (the Ultra face, headless Chrome), the way every title in the set is made, in place of a Claude Design round trip. Width 528, as the other titles. Cost if wrong: two PNGs to replace.
+- **The date a notice names.** `act_date()`: the anniversary (day 365 or 730), or 14 or 30 days after the notice if that is later. The pause and closure queries hold to the same two rules, so the date in the email is the date it happens.
+- **Stamps compared with last_online_time.** A notice counts only if it was stamped since the member was last here, so a member who comes back (by the web or the chat socket) starts a fresh cycle with no stamp to clear.
+- **last_online_time is stored without a zone, in UTC.** The notice query returns it `AT TIME ZONE 'UTC'`. The comparisons in SQL rely on the database's zone being UTC, as it is in the production image.
+- **Question 4, conversations.** Today a hidden member's threads are hidden from their matches' inboxes (`INBOX_THREAD_HIDDEN_SQL`, `NOT peer.activated`) and every message is kept; they reappear when the member returns. Kept as it is, as the plan said. Showing them to matches while a member is paused is a one-line change to that query, if the owner wants it.
 
 ## Not in this plan
 
