@@ -1,6 +1,7 @@
 """The days a member is online (TEC-1897): written with each presence bump
 so "came back within 7 days of an email" can be answered. Presence itself
-must move exactly as before, or autodeactivate2 logs active members out."""
+must move exactly as before, or the inactivity job (TEC-2534) counts an
+active member as away."""
 from __future__ import annotations
 
 from commonsql import Q_UPDATE_LAST

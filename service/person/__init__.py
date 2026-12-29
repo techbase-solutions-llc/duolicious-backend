@@ -313,16 +313,49 @@ def _has_gold(person_id: int) -> bool:
     return row.get('has_gold', False)
 
 
+# A profile the inactivity job paused (TEC-2534) comes back on any visit:
+# shown again, its clubs counted again, its notices spent. Only a pause by
+# that job: a member who hid their own profile, an admin deactivation and an
+# account set to be deleted are left as they are. `NOT activated` keeps a
+# repeat call (or a sign-in in the same moment) from counting clubs twice; a
+# marker left on a profile that is already shown is just cleared.
+Q_RESTORE_IF_PAUSED = """
+WITH before AS (
+    SELECT id, activated
+      FROM person
+     WHERE id = %(id)s AND inactivity_paused_at IS NOT NULL
+       AND admin_deactivated_at IS NULL AND deletion_requested_at IS NULL
+), restored AS (
+    UPDATE person
+       SET activated = TRUE,
+           inactivity_paused_at = NULL,
+           inactivity_notice_at = NULL,
+           closure_notice_at = NULL
+      FROM before
+     WHERE person.id = before.id
+    RETURNING person.id, before.activated AS was_activated
+)
+UPDATE club
+   SET count_members = count_members + 1
+  FROM person_club
+ WHERE person_club.club_name = club.name
+   AND person_club.person_id IN (SELECT id FROM restored WHERE NOT was_activated)
+"""
+
+
 def bump_presence(person_id: int) -> None:
     """Throttled REST presence: one UPDATE per 10 minutes per member.
     F15: last_online_time was only written by OTP sign-in and the chat
-    socket, so members actively swiping over plain HTTP looked idle and
-    autodeactivate2 logged them out at day 30. Called from the session
-    check on every authenticated request; the WHERE clause makes the
-    hot path a no-op read."""
+    socket, so members actively swiping over plain HTTP looked idle.
+    Called from the session check on every authenticated request; the
+    WHERE clauses make the hot path two no-op reads.
+
+    A profile the inactivity job paused comes back here, unthrottled, so
+    the first request after a long absence shows it again (TEC-2534)."""
     if not person_id:
         return
     with api_tx() as tx:
+        tx.execute(Q_RESTORE_IF_PAUSED, dict(id=person_id))
         # The day row rides on the same throttled update (TEC-1897): no
         # bump, no write.
         tx.execute(
@@ -1677,7 +1710,7 @@ def _send_deletion_pending_email(email: str, name: str, deletion_requested_at):
     cutoff, formats it for human consumption, builds the HTML body via
     service.person.deletion_email.deletion_pending_template, and sends
     via aws_smtp (Resend HTTPS in prod). Suppresses sample/example.com
-    addresses so the autodeactivate2 convention is preserved."""
+    addresses, as every member email does."""
     if not email:
         return
     if email.lower().endswith('@example.com'):
@@ -1729,16 +1762,40 @@ def cancel_account_deletion(s: t.SessionInfo):
     with api_tx() as tx:
         cur = tx.execute(
             """
+            WITH before AS (
+                SELECT id, activated, inactivity_paused_at
+                  FROM person
+                 WHERE id = %(person_id)s
+                   AND deletion_requested_at IS NOT NULL
+            ), kept AS (
             UPDATE person
                SET activated = TRUE,
                    deletion_requested_at = NULL,
+                   -- An account the inactivity job closed (TEC-2534) is
+                   -- kept whole: its pause and notices end too.
+                   inactivity_paused_at = NULL,
+                   inactivity_notice_at = NULL,
+                   closure_notice_at = NULL,
                    -- A sign-in that kept the deletion (keep_account_ask,
                    -- TEC-2056) left sign_in_time alone; keeping the account
                    -- is when that sign-in counts.
                    sign_in_time = NOW()
-             WHERE id = %(person_id)s
-               AND deletion_requested_at IS NOT NULL
-            RETURNING id
+              FROM before
+             WHERE person.id = before.id
+            RETURNING person.id
+            ), recount_club AS (
+                -- The inactivity job counted this profile out of its clubs
+                -- when it hid it (inactivity_paused_at marks that); a
+                -- member's own deletion never did, so nothing is added back.
+                UPDATE club
+                   SET count_members = club.count_members + 1
+                  FROM person_club, before
+                 WHERE person_club.club_name = club.name
+                   AND person_club.person_id = before.id
+                   AND before.inactivity_paused_at IS NOT NULL
+                   AND NOT before.activated
+            )
+            SELECT id FROM kept
             """,
             dict(person_id=s.person_id),
         )

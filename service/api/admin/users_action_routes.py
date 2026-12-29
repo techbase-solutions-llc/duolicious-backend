@@ -91,8 +91,12 @@ _Q_REACTIVATE = """
             -- deletion, or the pendingdeletion cron still hard-deletes
             -- them once the 7 days run out (TEC-2170).
             deletion_requested_at = NULL,
-            -- Pull them out of autodeactivate2's 30-50 day window, or the
-            -- cron reverts this within one 300s poll (F14).
+            -- A reactivated member is not paused for inactivity, and the
+            -- daily job starts counting their time away again from now
+            -- (F14; TEC-2534).
+            inactivity_paused_at = NULL,
+            inactivity_notice_at = NULL,
+            closure_notice_at = NULL,
             last_online_time = NOW()
         WHERE uuid = %(uuid)s::uuid
         RETURNING id, email

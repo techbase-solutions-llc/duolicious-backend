@@ -400,6 +400,24 @@ WITH valid_session AS (
             WHEN %(keep_pending_deletion)s THEN person.deletion_requested_at
             ELSE NULL
         END,
+        -- A profile the inactivity job paused (TEC-2534) is shown again by
+        -- the sign-in, so its pause and notices end with it. Kept while a
+        -- kept pending deletion keeps the profile hidden.
+        inactivity_paused_at = CASE
+            WHEN %(keep_pending_deletion)s AND person.deletion_requested_at IS NOT NULL
+            THEN person.inactivity_paused_at
+            ELSE NULL
+        END,
+        inactivity_notice_at = CASE
+            WHEN %(keep_pending_deletion)s AND person.deletion_requested_at IS NOT NULL
+            THEN person.inactivity_notice_at
+            ELSE NULL
+        END,
+        closure_notice_at = CASE
+            WHEN %(keep_pending_deletion)s AND person.deletion_requested_at IS NOT NULL
+            THEN person.closure_notice_at
+            ELSE NULL
+        END,
         sign_in_count = sign_in_count + 1,
         sign_in_time = CASE
             WHEN %(keep_pending_deletion)s AND person.deletion_requested_at IS NOT NULL

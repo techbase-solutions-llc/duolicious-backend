@@ -1,7 +1,8 @@
 """Admin deactivate and hard delete keep club.count_members true (TEC-1845
 admin audit, Minor 5).
 
-A member's own deactivation and autodeactivate2 take 1 off each of their
+A member's own deactivation and the inactivity pause (TEC-2534; until 29 Dec
+2026 the dormancy cron, autodeactivate2) take 1 off each of their
 clubs, and reactivation and sign-in add it back when they were
 deactivated. The admin soft delete and hard delete took nothing off, so
 every admin deactivate followed by a reactivate or a sign-in added 1."""

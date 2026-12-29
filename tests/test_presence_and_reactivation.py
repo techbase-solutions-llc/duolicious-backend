@@ -1,4 +1,6 @@
-"""F14: admin reactivation must survive autodeactivate2's next poll AND
+"""Written for autodeactivate2, the 30-day dormancy cron removed on 29 Dec
+2026 (TEC-2534); the inactivity job counts time away from the same column.
+F14: admin reactivation must survive the dormancy cron's next poll AND
 restore the club member-count that deactivation decremented.
 F15: authenticated REST traffic must count as presence (throttled), so
 active members with a dead websocket aren't force-logged-out at day 30
@@ -21,7 +23,7 @@ def test_admin_reactivate_bumps_presence_out_of_the_cron_window(make_person):
             "FROM person WHERE id = %(p)s", dict(p=p['id'])).fetchone()
     assert row['activated'] and row['fresh'], \
         'reactivation left last_online_time inside the 30-50d window; ' \
-        'autodeactivate2 will revert within 5 minutes'
+        'the inactivity job would count the member as long away'
 
 
 def test_admin_reactivate_restores_club_count_exactly_once(make_person):
