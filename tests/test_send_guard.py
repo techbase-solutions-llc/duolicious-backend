@@ -486,16 +486,21 @@ def test_guard_alert_passes_a_halt_and_its_21st_in_a_day_is_refused(sent, monkey
 # ---------------------------------------------------------------------------
 
 def test_replay_of_the_resting_email_loop(sent, monkeypatch):
-    """The deployed maybe_send_email, every 10 simulated minutes, for 14
-    addresses: each gets 3, the first refusal alerts, then the kind halts."""
-    import service.cron.autodeactivate2 as job
-    monkeypatch.setattr(job, 'aws_smtp', _mailer())
+    """The deployed maybe_send_email of autodeactivate2 (removed 29 Dec
+    2026, TEC-2534), every 10 simulated minutes, for 14 addresses: each gets
+    3, the first refusal alerts, then the kind halts."""
+    mailer = _mailer()
+
+    def maybe_send_email(email):
+        mailer.send(subject="Your Ahavah profile is resting", body='<p>resting</p>',
+                    to_addr=email, kind='profile_resting')
+
     people = [f'resting{i}@ahavah-test.invalid' for i in range(14)]
     start = datetime(2026, 10, 4, 12, 0, tzinfo=timezone.utc)
     for tick in range(12):
         with freeze_time(start + timedelta(minutes=10 * tick)):
             for p in people:
-                job.maybe_send_email(p)
+                maybe_send_email(p)
     per_person = {p: sum(1 for to, _ in sent if to == p) for p in people}
     assert set(per_person.values()) <= {3} | {0}
     assert max(per_person.values()) == 3

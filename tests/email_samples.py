@@ -81,7 +81,6 @@ SWITCH_NOTE = ('compose default 0; production .env value not readable from the r
 # 1. Account and sign-in (service/person, cron)
 from service.person.template import otp_template  # noqa: E402
 from service.person.deletion_email import deletion_pending_template  # noqa: E402
-from service.cron.autodeactivate2.template import emailtemplate as resting_template  # noqa: E402
 from service.config import PRODUCT_NAME  # noqa: E402
 
 add('otp_sign_in', 'service/person/template/__init__.py otp_template', 'member',
@@ -90,10 +89,20 @@ add('otp_sign_in', 'service/person/template/__init__.py otp_template', 'member',
 add('account_deletion_pending', 'service/person/deletion_email/__init__.py deletion_pending_template', 'member',
     'LIVE: DELETE /account (service/person/__init__.py _send_deletion_pending_email), direct via aws_smtp, default sender',
     lambda: ('Sorry to see you go', deletion_pending_template(name='Miriam Levi', purge_iso='Sun, October 25, 2026')))
-add('profile_resting_autodeactivate', 'service/cron/autodeactivate2/template/__init__.py emailtemplate', 'member',
-    'DORMANT in practice: cron autodeactivate2 sends only when DUO_CRON_AUTODEACTIVATE2_DRY_RUN is false; '
-    'production compose defaults it to true (docstring: production runs it in DRY RUN)',
-    lambda: (f'Your {PRODUCT_NAME} profile is resting', resting_template()))
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+from emails import inactivity_notice as _inact  # noqa: E402
+_PAUSE_AT = _dt(2027, 12, 14, 15, 0, tzinfo=_tz.utc)
+_CLOSE_AT = _dt(2028, 12, 13, 15, 0, tzinfo=_tz.utc)
+add('inactivity_pause_notice', 'emails/inactivity_notice.py pause_notice_html', 'member',
+    'HELD: cron inactivityretention, day 351 away; switch inactivity_retention and its dry run (TEC-2534); '
+    + SWITCH_NOTE,
+    lambda: (_inact.pause_subject(_PAUSE_AT), _inact.pause_notice_html('Miriam Levi', _PAUSE_AT)),
+    'support@ahavah.app')
+add('inactivity_closure_notice', 'emails/inactivity_notice.py closure_notice_html', 'member',
+    'HELD: cron inactivityretention, day 700 away; switch inactivity_retention and its dry run (TEC-2534); '
+    + SWITCH_NOTE,
+    lambda: (_inact.closure_subject(_CLOSE_AT), _inact.closure_notice_html('Miriam Levi', _CLOSE_AT)),
+    'support@ahavah.app')
 
 # ===========================================================================
 # 2. Event notifications (emails/notification.py)

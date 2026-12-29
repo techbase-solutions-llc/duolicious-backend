@@ -1,4 +1,4 @@
-from service.cron.autodeactivate2 import autodeactivate2_forever
+from service.cron.inactivityretention import inactivity_retention_forever
 from service.cron.betareengagement import send_beta_reengagement_forever
 from service.cron.checkphotos import check_photos_forever
 from service.cron.entitlements import entitlements_forever
@@ -46,9 +46,10 @@ async def http_server():
 
 async def main():
     await asyncio.gather(
-        # Fetched: 11k, returned: 670k <- unoptimized
-        # Fetched:  1k, returned:  84k <- optimized
-        autodeactivate2_forever(),
+        # Daily: the yearly pause and the 2-year closure of members who
+        # stopped using Ahavah (TEC-2534). Off and in dry run by default.
+        # It replaces autodeactivate2, the 30-day dormancy job.
+        inactivity_retention_forever(),
 
         # Fetched: 0.1k, returned: 2k
         delete_garbage_records_forever(),

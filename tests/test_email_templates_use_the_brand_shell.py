@@ -68,13 +68,12 @@ _BIG_FONT = re.compile(r'font-size:\s*(\d{2,})px')
 _DISPLAY_PX = 24  # body copy in this system is 14 to 19px; 24+ is display type
 
 
-# Email templates also live outside emails/: the sign-in code, the dormancy
-# email and the message notifier each keep theirs beside the code that sends
-# it. The guard missed them until 2026-09-20, which is exactly how an
+# Email templates also live outside emails/: the sign-in code and the
+# message notifier each keep theirs beside the code that sends it (the
+# dormancy email went with autodeactivate2, 29 Dec 2026). The guard missed them until 2026-09-20, which is exactly how an
 # off-brand email reaches an inbox unnoticed.
 _OUTSIDE_TEMPLATE_DIRS = (
     EMAILS_DIR.parent / 'service' / 'person' / 'template',
-    EMAILS_DIR.parent / 'service' / 'cron' / 'autodeactivate2' / 'template',
     EMAILS_DIR.parent / 'service' / 'cron' / 'notifications' / 'template',
 )
 

@@ -5,10 +5,10 @@ One campaign, two states of reader:
 
   `quiet`   an activated member who has not liked, passed or messaged for a
             while. Nothing is wrong with their account.
-  `paused`  a member the dormancy cron deactivated after 30 days offline
-            (service/cron/autodeactivate2). Their profile is hidden until
-            they sign in, which reactivates it (service/person/sql: signing
-            in sets activated = TRUE).
+  `paused`  a member whose profile is hidden: once the 30-day dormancy
+            cron (autodeactivate2, removed 29 Dec 2026), now the yearly
+            inactivity pause (service/cron/inactivityretention, TEC-2534).
+            Signing in or any visit shows the profile again.
 
 Owner decisions 2026-09-19:
   * counts, never names, and never the word "faces" while no face is shown,

@@ -8,7 +8,7 @@ member-visible consequence: the day the founding cohort's dates pass
 (Dec 2026 - Feb 2027), premium genuinely ends for them; owner comms are
 tracked outside this repo.
 
-No DRY_RUN here (unlike autodeactivate2 / photocleaner / audiocleaner):
+No DRY_RUN here (unlike inactivityretention / photocleaner / audiocleaner):
 stripping expired entitlements IS the entire point of this cron, and the
 operation is idempotent (re-running against an already-stripped row is a
 no-op, per expire_stale's `entitlements <> '{}'` guard) so there is no

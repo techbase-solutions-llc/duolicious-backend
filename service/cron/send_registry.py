@@ -28,9 +28,6 @@ SENDING_CRONS = {
         'channel': 'email', 'dedupe': 'admin_alert_log (alert, alert_key)',
         'switch': ('admin_alerts_cron', 'stale_post_alert', 'support_alert'),
         'note': 'owner only; sends straight through the mailer'},
-    'service.cron.autodeactivate2': {
-        'channel': 'email', 'dedupe': None, 'switch': None,
-        'note': 'dry run only since 1 Oct 2026; a dry run sends nothing and runs inside guard.no_send()'},
     'service.cron.betareengagement': {
         'channel': 'email', 'dedupe': 'beta_signup.reengagement_sent_at', 'switch': None,
         'note': 'claims the row before the send'},
@@ -40,6 +37,12 @@ SENDING_CRONS = {
     'service.cron.emailoutbox': {
         'channel': 'email', 'dedupe': 'email_outbox.state (reserved once, then accepted, failed or skipped)',
         'switch': None, 'note': 'the drain of queued mail'},
+    'service.cron.inactivityretention': {
+        'channel': 'email',
+        'dedupe': 'email_outbox (campaign, campaign_id, person_id), one id per spell away; '
+                  'person.inactivity_notice_at and closure_notice_at stamped in the same transaction',
+        'switch': 'inactivity_retention',
+        'note': 'TEC-2534; also DUO_CRON_INACTIVITY_RETENTION_DRY_RUN, true by default; at most 50 notices a run'},
     'service.cron.garbagerecords': {
         'channel': 'email', 'dedupe': None, 'switch': None,
         'note': 'relies on DELETE ... RETURNING (service/cron/garbagerecords/sql)'},
@@ -94,7 +97,6 @@ SENDING_CRONS = {
 # Crons that send with no record of what they sent. Each needs a follow-up
 # to add one, in loop-risk order.
 NO_DEDUPE_GRANDFATHERED = (
-    'service.cron.autodeactivate2',
     'service.cron.garbagerecords',
     'service.cron.profilereporter',
 )
@@ -102,7 +104,6 @@ NO_DEDUPE_GRANDFATHERED = (
 # Crons that sent before the switch rule of 2 Nov 2026 and have no switch in
 # SWITCHES (some have their own DUO_CRON_*_ENABLED variable).
 NO_SWITCH_GRANDFATHERED = (
-    'service.cron.autodeactivate2',
     'service.cron.betareengagement',
     'service.cron.communityweekly',
     'service.cron.emailoutbox',

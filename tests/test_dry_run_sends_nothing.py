@@ -12,8 +12,9 @@ here fails. A trial mode spelt some other way (a ?dry=1 query string, say)
 gets past the scan; the send guard's limits are the backstop there
 (docs/runbooks/mail-guard.md).
 
-Extends tests/test_autodeactivate2_dry_run.py and
-tests/test_campaign_dry_run.py rather than replacing them."""
+Extends tests/test_campaign_dry_run.py rather than replacing it. The
+inactivity job's dry run has its own tests in
+tests/test_inactivity_retention_cron.py."""
 from __future__ import annotations
 
 import ast
@@ -36,11 +37,11 @@ _FLAG_NAME = re.compile(r'DRY_?RUN|SHADOW')
 # Every trial-run flag the scan finds: (what, file, name). Each has a test
 # below, or a note saying why it is not a trial run of a sender.
 FLAGS = {
-    ('module', 'service/cron/autodeactivate2/__init__.py', 'DRY_RUN'),
+    ('module', 'service/cron/inactivityretention/__init__.py', 'DRY_RUN'),
     ('module', 'service/cron/photocleaner/__init__.py', 'DRY_RUN'),
     ('module', 'service/cron/audiocleaner/__init__.py', 'DRY_RUN'),
     ('module', 'service/cron/checkphotos/__init__.py', 'DRY_RUN'),
-    ('env', 'service/cron/autodeactivate2/__init__.py', 'DUO_CRON_AUTODEACTIVATE2_DRY_RUN'),
+    ('env', 'service/cron/inactivityretention/__init__.py', 'DUO_CRON_INACTIVITY_RETENTION_DRY_RUN'),
     ('env', 'service/cron/photocleaner/__init__.py', 'DUO_CRON_PHOTO_CLEANER_DRY_RUN'),
     ('env', 'service/cron/audiocleaner/__init__.py', 'DUO_CRON_AUDIO_CLEANER_DRY_RUN'),
     ('env', 'service/cron/checkphotos/__init__.py', 'DUO_CRON_CHECK_PHOTOS_DRY_RUN'),
@@ -157,10 +158,18 @@ def _cron(monkeypatch, module):
     return mod
 
 
-def test_the_dormancy_dry_run_sends_nothing(monkeypatch, reached):
-    mod = _cron(monkeypatch, 'service.cron.autodeactivate2')
-    asyncio.run(mod.autodeactivate2_once())
+def test_the_inactivity_dry_run_sends_nothing(monkeypatch, reached):
+    """The inactivity job (TEC-2534) with its switch on and every list full:
+    a dry run reads the lists and sends, queues and writes nothing."""
+    mod = importlib.import_module('service.cron.inactivityretention')
+    monkeypatch.setattr(mod, 'DRY_RUN', True)
+    monkeypatch.setenv('AHAVAH_INACTIVITY_RETENTION_ENABLED', '1')
+    ids = [m['id'] for m in _MEMBERS]
+    monkeypatch.setattr(mod, 'due', lambda tx, now: dict(pause_notice=ids, pause=ids,
+                                                         closure_notice=ids, closure=ids))
+    out = mod.inactivity_retention_once()
     assert reached == []
+    assert out['pause_notice'] == ids
 
 
 @pytest.mark.parametrize('module,once,deleter', [

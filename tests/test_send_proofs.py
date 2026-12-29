@@ -12,7 +12,12 @@ EXPECTED_EMAILS = {
     'likes_waiting', 'match_reminder', 'message_reminder', 'profile_views', 'one_photo', 'push_nudge',
     'e2_personal', 'referral_member', 'friend_joined', 'e1_spotlight', 'e4_card_ready',
     'e2_gatherings', 'e2_gatherings_online', 'welcome_gatherings', 'unfinished_signup',
+    'inactivity_pause_notice', 'inactivity_closure_notice',
 }
+
+# Mail about the member's own account, with no unsubscribe link to make inert
+# (TEC-2534, owner 29 Dec 2026).
+NO_UNSUBSCRIBE = {'inactivity_pause_notice', 'inactivity_closure_notice'}
 
 _TABLES = ('campaign_link', 'email_outbox', 'email_send_log', 'push_send_log',
            'spotlight_token_nonce', 'admin_audit_log')
@@ -103,6 +108,8 @@ def test_no_proof_carries_a_live_unsubscribe_or_turn_off_link(capture):
         html = e['html']
         assert f'{WEB_BASE_URL.rstrip("/")}/u/' not in html, f"{e['name']} carries a live unsubscribe link"
         assert not [t for t in tokens if t in html], f"{e['name']} carries the owner's unsubscribe token"
+        if e['name'] in NO_UNSUBSCRIBE:
+            continue
         assert f'href="{sp.PROOF_LINK_DISABLED}"' in html, f"{e['name']} lost its unsubscribe link"
     by_name = {e['name']: e['html'] for e in sp.plan()[0]}
     assert 'Turn off notification emails' in by_name['match_reminder']

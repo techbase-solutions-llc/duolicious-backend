@@ -29,6 +29,8 @@ title-checklist-ready-wht.png
 title-checklist-ready.png
 title-checklist-summary-wht.png
 title-checklist-summary.png
+title-closing-soon-wht.png
+title-closing-soon.png
 title-comeback-wht.png
 title-comeback.png
 title-community-wht.png
@@ -81,6 +83,8 @@ title-note-wht.png
 title-note.png
 title-otp-wht.png
 title-otp.png
+title-paused-soon-wht.png
+title-paused-soon.png
 title-premium-beta-wht.png
 title-premium-beta.png
 title-premium-reminder-wht.png

@@ -225,6 +225,11 @@ SWITCHES = {
     # 0. Off: the earlier wording (TEC-2077) goes, as before. Either way it
     # sends only while events_live and events_digest_email are on.
     'events_guest_cancelled_email': 'AHAVAH_EVENTS_GUEST_CANCELLED_EMAIL_ENABLED',
+    # The inactivity rule (TEC-2534): the pause notice at 351 days away, the
+    # pause at 365, the closure notice at 700 and the closure at 730. Off,
+    # the job does nothing; on, it still runs dry until
+    # DUO_CRON_INACTIVITY_RETENTION_DRY_RUN is false.
+    'inactivity_retention': 'AHAVAH_INACTIVITY_RETENTION_ENABLED',
 }
 
 _ON = frozenset({'1', 'true', 'yes', 'on'})

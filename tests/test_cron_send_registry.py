@@ -25,9 +25,9 @@ REGISTRY = ROOT / 'service' / 'cron' / 'send_registry.py'
 
 # The largest each grandfathered list may be. They may shrink, never grow.
 MAX_NO_DEDUPE = frozenset({
-    'service.cron.autodeactivate2', 'service.cron.garbagerecords', 'service.cron.profilereporter'})
+    'service.cron.garbagerecords', 'service.cron.profilereporter'})
 MAX_NO_SWITCH = frozenset({
-    'service.cron.autodeactivate2', 'service.cron.betareengagement', 'service.cron.communityweekly',
+    'service.cron.betareengagement', 'service.cron.communityweekly',
     'service.cron.emailoutbox', 'service.cron.garbagerecords', 'service.cron.leadretention',
     'service.cron.notifications', 'service.cron.pendingdeletion', 'service.cron.profilereporter',
     'service.cron.verificationjobrunner'})
@@ -155,7 +155,8 @@ def test_a_graph_stop_is_explained():
     assert all(isinstance(why, str) and why for why in registry()['GRAPH_STOPS'].values())
 
 
-def test_the_graph_finds_the_dormancy_cron():
-    """The cron that caused this: it must be found by the graph, not only by
-    being listed."""
-    assert reaches_a_sender('service.cron.autodeactivate2', set()) == ['service.cron.autodeactivate2']
+def test_the_graph_finds_the_inactivity_cron():
+    """The dormancy cron that caused this was removed on 29 Dec 2026
+    (TEC-2534). The job that replaced it must be found by the graph, not only
+    by being listed."""
+    assert reaches_a_sender('service.cron.inactivityretention', set())

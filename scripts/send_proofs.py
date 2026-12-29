@@ -56,7 +56,7 @@ def _inert(name: str, html: str) -> str:
 
 
 def _emails() -> list[dict]:
-    from emails import (friend_joined, likes_waiting_weekly, member_welcome, one_photo_nudge,
+    from emails import (friend_joined, inactivity_notice, likes_waiting_weekly, member_welcome, one_photo_nudge,
                         profile_views_weekly, push_nudge, referral_intro, reminders,
                         send_community_weekly, send_spotlight_resend, unfinished_signup)
     from emails.spotlight_card_ready import FROM_ADDR as E4_FROM, SUBJECT as E4_SUBJECT, card_ready_html
@@ -90,6 +90,10 @@ def _emails() -> list[dict]:
          member_welcome.preview_welcome_gatherings, member_welcome.FROM_ADDR),
         ('unfinished_signup', 'Unfinished sign-up reminder (TEC-2107)',
          unfinished_signup.preview, unfinished_signup.FROM_ADDR),
+        ('inactivity_pause_notice', 'Profile will be paused, day 351 away (TEC-2534)',
+         inactivity_notice.preview_pause, inactivity_notice.FROM_ADDR),
+        ('inactivity_closure_notice', 'Account will close, day 700 away (TEC-2534)',
+         inactivity_notice.preview_closure, inactivity_notice.FROM_ADDR),
     ]
     waiting = missing_titles()
     out = []

@@ -45,10 +45,12 @@ TRANSACTIONAL_CAMPAIGNS = ('like', 'match', 'message',
 # nor holds the next E2 back. The quick questions launch email (TEC-1845)
 # goes to each member once ever, in the same way. So does the Spotlight
 # announcement to members with push off (TEC-2113,
-# emails/send_spotlight_announcement_push_off.py).
+# emails/send_spotlight_announcement_push_off.py). The two inactivity
+# notices (TEC-2534) go once per spell away, about the member's own account.
 SELF_CAPPED_CAMPAIGNS = ('likes_waiting', 'one_photo', 'profile_views',
                          'match_reminder', 'message_reminder', 'friend_joined',
-                         'referral', 'spotlight_note', 'questions_launch', 'e1_push_off')
+                         'referral', 'spotlight_note', 'questions_launch', 'e1_push_off',
+                         'inactivity_pause_notice', 'inactivity_closure_notice')
 
 _TRANSACTIONAL_SQL = ', '.join(f"'{c}'" for c in TRANSACTIONAL_CAMPAIGNS + SELF_CAPPED_CAMPAIGNS)
 
