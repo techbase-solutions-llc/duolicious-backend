@@ -136,9 +136,31 @@ limiter = Limiter(
     default_limits_exempt_when=_is_private_ip,
 )
 
+def _get_member_address() -> str:
+    """The member's own address for the sign-in code limits (TEC-2539).
+
+    Every web member reaches the API from a Vercel egress address, so a limit
+    keyed on request.remote_addr is shared by everyone Vercel routes through
+    it, and one member's tries used up another's. These limits key on the
+    address Vercel forwards (service/memberaddr.py). A caller that skips
+    Vercel can forge that address, so each has a backstop keyed on the
+    caller's real address at 10 times the member limit: enough for the
+    members one Vercel address carries at once, and the most a forging
+    caller can get from one address of its own."""
+    from service.memberaddr import member_address
+    return mock_ip_address() or member_address() or "127.0.0.1"
+
+
 shared_otp_limit = limiter.shared_limit(
     "3 per minute",
     scope="otp",
+    key_func=_get_member_address,
+    exempt_when=_is_private_ip,
+)
+
+shared_otp_caller_limit = limiter.shared_limit(
+    "30 per minute",
+    scope="otp_caller",
     exempt_when=_is_private_ip,
 )
 

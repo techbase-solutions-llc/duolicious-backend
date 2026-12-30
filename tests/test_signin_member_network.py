@@ -107,3 +107,46 @@ def test_the_right_address_still_needs_the_right_code(client, make_person, monke
     headers = {**_session(email), **_via_vercel()}
     r = client.post('/check-otp', json=dict(otp='000000'), headers=headers)
     assert r.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# The sign-in code limits key on the member's own address (TEC-2539)
+# ---------------------------------------------------------------------------
+
+import uuid
+
+
+def _ask(client, member_ip, peer=VERCEL, forwarded=True):
+    email = f'limit-{uuid.uuid4().hex[:10]}@nettest.ahavah.app'
+    headers = {'X-Forwarded-For': f'{member_ip}, {peer}'}
+    if forwarded:
+        headers['X-Vercel-Forwarded-For'] = member_ip
+    return client.post('/request-otp', json=dict(email=email), headers=headers).status_code
+
+
+def test_members_sharing_a_vercel_address_each_get_their_own_limit(client, monkeypatch):
+    _quiet(monkeypatch)
+    first = [_ask(client, '203.0.113.11') for _ in range(3)]
+    second = [_ask(client, '203.0.113.12') for _ in range(3)]
+    assert 429 not in first + second
+
+
+def test_one_member_is_still_held_to_three_a_minute(client, monkeypatch):
+    _quiet(monkeypatch)
+    codes = [_ask(client, '203.0.113.21') for _ in range(4)]
+    assert 429 not in codes[:3] and codes[3] == 429
+
+
+def test_a_caller_without_the_header_is_held_to_three_a_minute(client, monkeypatch):
+    _quiet(monkeypatch)
+    codes = [_ask(client, '203.0.113.31', peer='52.14.20.31', forwarded=False) for _ in range(4)]
+    assert 429 not in codes[:3] and codes[3] == 429
+
+
+def test_a_forged_address_per_request_still_meets_the_caller_backstop(client, monkeypatch):
+    """A direct caller inventing a new forwarded address each time gets 30 a
+    minute from its own address, then 429."""
+    _quiet(monkeypatch)
+    peer = '52.14.20.41'
+    codes = [_ask(client, f'203.0.{i // 250}.{i % 250 + 1}', peer=peer) for i in range(31)]
+    assert 429 not in codes[:30] and codes[30] == 429

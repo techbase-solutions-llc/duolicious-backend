@@ -45,10 +45,12 @@ from service.api.decorators import (
     validate,
     limiter,
     shared_otp_limit,
+    shared_otp_caller_limit,
     shared_recipient_limit,
     disable_ip_rate_limit,
     disable_account_rate_limit,
     limiter_account,
+    _get_member_address,
 )
 import time
 from antiabuse.antispam.signupemail import normalize_email
@@ -178,16 +180,23 @@ def init_db():
 
     migrate_unnormalized_emails()
 
-@post('/request-otp', limiter=[shared_otp_limit, shared_recipient_limit])
+@post('/request-otp', limiter=[shared_otp_limit, shared_otp_caller_limit, shared_recipient_limit])
 @validate(t.PostRequestOtp)
 def post_request_otp(req: t.PostRequestOtp):
     limit = "40 per day"
     scope = "request_otp"
 
+    # Keyed on the member's own address, with a backstop on the caller's
+    # real one (TEC-2539, service/api/decorators.py _get_member_address).
     with (
         limiter.limit(
             limit,
             scope=scope,
+            key_func=_get_member_address,
+            exempt_when=disable_ip_rate_limit),
+        limiter.limit(
+            "400 per day",
+            scope=f"{scope}_caller",
             exempt_when=disable_ip_rate_limit),
         limiter.limit(
             limit,
@@ -211,7 +220,7 @@ def get_signup_stamp():
 
 @apost(
     '/resend-otp',
-    limiter=shared_otp_limit,
+    limiter=[shared_otp_limit, shared_otp_caller_limit],
     expected_onboarding_status=None,
     expected_sign_in_status=False
 )
@@ -228,10 +237,17 @@ def post_check_otp(req: t.PostCheckOtp, s: t.SessionInfo):
     limit = "40 per day"
     scope = "check_otp"
 
+    # Keyed on the member's own address, with a backstop on the caller's
+    # real one (TEC-2539, service/api/decorators.py _get_member_address).
     with (
         limiter.limit(
             limit,
             scope=scope,
+            key_func=_get_member_address,
+            exempt_when=disable_ip_rate_limit),
+        limiter.limit(
+            "400 per day",
+            scope=f"{scope}_caller",
             exempt_when=disable_ip_rate_limit),
         limiter.limit(
             limit,

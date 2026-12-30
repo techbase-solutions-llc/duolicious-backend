@@ -37,8 +37,8 @@ from smtp import aws_smtp
 from flask import request, send_file
 from dataclasses import dataclass
 import psycopg
-import ipaddress
 from functools import lru_cache
+from service.memberaddr import member_address
 from antiabuse.antispam.signupemail import (
     check_and_update_bad_domains,
     normalize_email,
@@ -93,16 +93,10 @@ def _network_addr() -> Optional[str]:
     so that address is checked when the header holds one.
 
     A caller that skips Vercel can set the header itself and so pass this
-    check, as it already could by sending its requests through Vercel. The
-    rate limits keep keying on request.remote_addr, which it cannot set.
+    check, as it already could by sending its requests through Vercel. See
+    service/memberaddr.py.
     """
-    forwarded = request.headers.get('X-Vercel-Forwarded-For', '').split(',')[0].strip()
-    if forwarded:
-        try:
-            return str(ipaddress.ip_address(forwarded))
-        except ValueError:
-            pass
-    return request.remote_addr
+    return member_address()
 
 
 def _ip_blocked(email) -> bool:

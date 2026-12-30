@@ -52,6 +52,7 @@ FLAGS = {
     # never stored, never sent. tests/test_campaign_dry_run.py covers them.
     ('module', 'service/campaigns/__init__.py', 'DRY_RUN_LINK_KEY'),
     ('module', 'service/spotlight/__init__.py', 'DRY_RUN_NONCE'),
+    ('argparse', 'emails/send_game_note.py', '--dry-run'),
     ('argparse', 'emails/send_spotlight_candidates_note.py', '--dry-run'),
     ('argparse', 'emails/send_warm_leads_note.py', '--dry-run'),
     ('argparse', 'scripts/backfill_like_alerts.py', '--dry-run'),
@@ -216,6 +217,7 @@ def test_the_photo_check_dry_run_sends_nothing(monkeypatch, reached):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize('module,argv', [
+    ('emails.send_game_note', ['--dry-run']),
     ('emails.send_spotlight_candidates_note', ['--dry-run']),
     ('emails.send_warm_leads_note', ['--dry-run']),
 ])
