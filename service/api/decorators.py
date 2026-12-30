@@ -298,6 +298,12 @@ def validate(RequestType):
         return go1
     return go2
 
+# A members-only route's 401 for a session that is signed in but has no
+# member on it yet: someone part-way through sign-up. The web app reads these
+# words to send them back to their next sign-up step with the session kept,
+# where any other 401 ends the session (src/lib/api-client.ts, TEC-2540).
+SIGN_UP_NOT_FINISHED = 'Sign-up not finished'
+
 def require_auth(expected_onboarding_status, expected_sign_in_status, auth='required'):
     """
     Resolve the request's bearer token to a `SessionInfo` and forward it to
@@ -398,6 +404,13 @@ def require_auth(expected_onboarding_status, expected_sign_in_status, auth='requ
                 # endpoints they're entitled to, which would be surprising.
                 if auth == 'optional':
                     return call_anonymous(*args, **kwargs)
+                if (
+                    expected_onboarding_status is True
+                    and not is_onboarded
+                    and is_signed_in
+                    and has_expected_sign_in_status
+                ):
+                    return SIGN_UP_NOT_FINISHED, 401
                 return 'Unauthorized', 401
 
         go1.__name__ = func.__name__
