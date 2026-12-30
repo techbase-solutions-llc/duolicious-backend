@@ -1391,7 +1391,8 @@ def get_me(
                 uuid::TEXT AS person_uuid,
                 email,
                 primary_language,
-                COALESCE((ahavah_extra->>'citySet')::boolean, FALSE) AS city_set
+                COALESCE((ahavah_extra->>'citySet')::boolean, FALSE) AS city_set,
+                """ + held_for_verification_sql('person') + """ AS held_for_verification
             FROM person
             WHERE
                 (%(person_id_as_int)s::INT IS NOT NULL AND id = %(person_id_as_int)s::INT)
@@ -1420,6 +1421,11 @@ def get_me(
     }
     if include_email:
         out.update(_own_photo_state(row['person_id']))
+        # Held for verification (commonsql.held_for_verification_sql): out
+        # of the deck and the map, and messages refused, until a selfie
+        # check reaches 'Photos'. The app reads this to tell the member,
+        # who was told nothing before 30 Dec 2026.
+        out['held_for_verification'] = bool(row['held_for_verification'])
         # Account-management surface fields. The frontend's
         # /settings/account renders these as the current values; without
         # them we showed hardcoded fakes ("ehud@example.com", etc.).
