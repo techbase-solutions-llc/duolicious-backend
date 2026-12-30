@@ -37,6 +37,7 @@ from smtp import aws_smtp
 from flask import request, send_file
 from dataclasses import dataclass
 import psycopg
+import ipaddress
 from functools import lru_cache
 from antiabuse.antispam.signupemail import (
     check_and_update_bad_domains,
@@ -80,21 +81,45 @@ _Q_IS_STAFF_EMAIL = """
 """
 
 
+def _network_addr() -> Optional[str]:
+    """The caller's own network address, for the FireHOL check.
+
+    The web app and the admin dashboard reach this API through Vercel's /api
+    rewrite, so request.remote_addr is a Vercel egress address. A member's
+    requests switch between several of them and some are on the FireHOL
+    list, which refused members at random: a code asked for through one
+    address could not be entered through the next (reported 29 Dec 2026).
+    Vercel overwrites X-Vercel-Forwarded-For with the caller's own address,
+    so that address is checked when the header holds one.
+
+    A caller that skips Vercel can set the header itself and so pass this
+    check, as it already could by sending its requests through Vercel. The
+    rate limits keep keying on request.remote_addr, which it cannot set.
+    """
+    forwarded = request.headers.get('X-Vercel-Forwarded-For', '').split(',')[0].strip()
+    if forwarded:
+        try:
+            return str(ipaddress.ip_address(forwarded))
+        except ValueError:
+            pass
+    return request.remote_addr
+
+
 def _ip_blocked(email) -> bool:
     """The IP-reputation gate on the sign-in routes, with one exemption.
 
-    The admin dashboard reaches this API through Vercel's rewrite, so every
-    admin sign-in arrives from a Vercel egress address rather than the
-    operator's own. Some of those addresses are on the FireHOL list, and the
-    operator was refused at random with "This network is blocked" (reported
-    2 Oct 2026). An address that belongs to an admin account is therefore
+    The check reads the caller's own address (see _network_addr). Before
+    that, every admin sign-in was checked against a Vercel egress address and
+    the operator was refused at random with "This network is blocked"
+    (reported 2 Oct 2026), so an address that belongs to an admin account is
     let through. Nothing else about sign-in changes for it: the one-time code
     still goes to that inbox and still has to be entered, so the exemption
     lets a listed address ask for a code, never use one it does not hold.
     """
-    if not request.remote_addr:
+    addr = _network_addr()
+    if not addr:
         return True
-    if not firehol.matches(request.remote_addr):
+    if not firehol.matches(addr):
         return False
     try:
         with api_tx('read committed') as tx:
@@ -444,7 +469,7 @@ def post_request_otp(req: t.PostRequestOtp):
         # Best-effort: `new` None looks the address up inside the one
         # guarded write, so a refusal never fails on the database.
         signupguard.record_refusal(
-            reason, new_address=new, email=req.email, ip=request.remote_addr,
+            reason, new_address=new, email=req.email, ip=_network_addr(),
             normalized_email=norm)
 
     # Honeypot: bots that scrape the form and submit every field hit this.
@@ -472,7 +497,7 @@ def post_request_otp(req: t.PostRequestOtp):
 
     if _ip_blocked(req.email):
         # No client address at all is refused too, but it is not a listing.
-        refused('firehol' if request.remote_addr else 'no_address')
+        refused('firehol' if _network_addr() else 'no_address')
         return 'IP address blocked', 460
 
     staff = signupguard.account_staff(norm)
@@ -539,8 +564,8 @@ def post_resend_otp(s: t.SessionInfo):
     norm = normalize_email(s.email)
     if _ip_blocked(s.email):
         signupguard.record_refusal(
-            'firehol' if request.remote_addr else 'no_address',
-            new_address=None, email=s.email, ip=request.remote_addr,
+            'firehol' if _network_addr() else 'no_address',
+            new_address=None, email=s.email, ip=_network_addr(),
             normalized_email=norm)
         return 'IP address blocked', 460
 
