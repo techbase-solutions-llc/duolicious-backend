@@ -448,6 +448,11 @@ WITH valid_session AS (
     FROM
         valid_session
     WHERE NOT EXISTS (SELECT 1 FROM existing_person)
+    -- A sign-up in progress keeps its row (Q_MAYBE_DELETE_ONBOARDEE wipes
+    -- only an hour without activity), so a second correct code meets the
+    -- row already there. Without this the insert raised on onboardee_pkey
+    -- and /check-otp answered 500 to every correct code.
+    ON CONFLICT (email) DO NOTHING
 ), club_to_increment AS (
     SELECT
         person_club.club_name
