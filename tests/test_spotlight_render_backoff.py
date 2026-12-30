@@ -168,9 +168,14 @@ def test_a_card_in_backoff_is_not_listed_until_its_time_passes(client):
         assert all(r['render_attempts'] == 1 and r['render_next_attempt_at'] for r in tab)
         assert all(r['render_error'] == 'photo_missing' for r in tab)
         assert all(r['error'] is None for r in tab)
+        # Its time has passed. The listing serves 200 rows in the order they
+        # became eligible, and a time one second ago sorts behind every row
+        # other tests left in the shared table: once those passed 200, this
+        # card was never listed. `base` is earlier than all of them, as this
+        # file's other tests place their rows.
         with api_tx() as tx:
-            tx.execute("""UPDATE publishing_queue SET render_next_attempt_at = NOW() - interval '1 second'
-                           WHERE request_key = %(rk)s""", dict(rk=rk))
+            tx.execute("""UPDATE publishing_queue SET render_next_attempt_at = %(at)s
+                           WHERE request_key = %(rk)s""", dict(rk=rk, at=base))
         assert rk in {r['request_key'] for r in _needs_render(client)}
     finally:
         _retire(keys)

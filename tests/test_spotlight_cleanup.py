@@ -472,12 +472,20 @@ def test_abandoned_job_rows_helper_orders_newest_first():
                    "VALUES ('asset_delete', %(k)s, 'abandoned', 'x')", dict(k=k1))
         tx.execute("INSERT INTO cleanup_job (kind, target, state, last_error) "
                    "VALUES ('asset_delete', %(k)s, 'abandoned', 'y')", dict(k=k2))
-        tx.execute("UPDATE cleanup_job SET updated_at = NOW() - interval '1 hour' WHERE target = %(k)s",
+        # One second apart, not one hour: the helper returns the newest 200,
+        # and this suite leaves abandoned rows behind in the shared table, so
+        # a row an hour old fell outside the 200 once the suite had run a few
+        # times within the hour.
+        tx.execute("UPDATE cleanup_job SET updated_at = NOW() - interval '1 second' WHERE target = %(k)s",
                    dict(k=k1))
-    with api_tx('read committed') as tx:
-        rows = cl.abandoned_job_rows(tx, limit=200)
-    targets = [r['target'] for r in rows if r['target'] in (k1, k2)]
-    assert targets == [k2, k1]
+    try:
+        with api_tx('read committed') as tx:
+            rows = cl.abandoned_job_rows(tx, limit=200)
+        targets = [r['target'] for r in rows if r['target'] in (k1, k2)]
+        assert targets == [k2, k1]
+    finally:
+        with api_tx() as tx:
+            tx.execute("DELETE FROM cleanup_job WHERE target = ANY(%(k)s::text[])", dict(k=[k1, k2]))
 
 
 def test_withdrawal_enqueues_cancelled_keys_instead_of_deleting(make_person):

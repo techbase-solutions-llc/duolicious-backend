@@ -675,6 +675,38 @@ def signup_env(client, monkeypatch):
 # publishing kinds asks for it with
 #     pytestmark = pytest.mark.usefixtures('growth_schema')
 
+@pytest.fixture(scope='session', autouse=True)
+def _retire_queue_rows_left_by_earlier_runs():
+    """The suite really commits and shares one database, and each run leaves
+    about 25 queue rows with no artwork behind. The render listing
+    (/admin/growth/queue?needs_render=1) serves 200 rows, oldest first, so
+    once the leftovers passed 200 a test's own new card was never listed and
+    four tests failed on a database that had seen enough runs (30 Dec 2026:
+    213 rows). Rows from runs before this one are cancelled here, as those
+    tests' own `_retire` helpers do, which takes them out of the listing.
+
+    Ten minutes spares the rows of a run still going in another worktree on
+    the same database. A fresh database has no such table yet; that is fine.
+    """
+    import psycopg
+
+    from database import api_tx
+
+    try:
+        with api_tx() as tx:
+            tx.execute("""
+                UPDATE publishing_queue q
+                   SET status = 'cancelled'
+                 WHERE q.status NOT IN ('cancelled', 'published', 'processing', 'scheduled')
+                   AND q.created_at < NOW() - interval '10 minutes'
+                   AND NOT EXISTS (SELECT 1 FROM spotlight_revision r
+                                    WHERE r.id = q.current_revision_id
+                                      AND r.asset_hash IS NOT NULL)""")
+    except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
+        pass
+    yield
+
+
 @pytest.fixture(scope='session')
 def growth_schema():
     from pathlib import Path
